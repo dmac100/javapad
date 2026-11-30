@@ -113,7 +113,12 @@ public class Navigator {
 		}
 		LineMap map = unit.getLineMap();
 		long line = map.getLineNumber(offset);
-		File file = new File(URI.create(unit.getSourceFile().toUri().toString()));
+		URI uri = unit.getSourceFile().toUri();
+		// a source javac found inside a jar is a library's, which LibrarySource shows
+		if(!"file".equals(uri.getScheme())) {
+			return null;
+		}
+		File file = new File(uri);
 		return new CodeModel.Place(file, (int)line, (int)(offset - map.getStartPosition(line)) + 1, describe(e, r));
 	}
 }

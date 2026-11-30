@@ -17,6 +17,7 @@ public class EditorTab {
 	private boolean dirty;
 	// set while the tab is moved to another folder, when its control must outlive the old item
 	private boolean moving;
+	private boolean library;
 
 	public EditorTab(CTabFolder folder, File file, Theme theme) throws IOException {
 		this.file = file;
@@ -67,11 +68,25 @@ public class EditorTab {
 		updateTitle();
 	}
 
+	// library source or bytecode, which is only for reading
+	void setLibrary() {
+		library = true;
+		editor.setReadOnly();
+		updateTitle();
+	}
+
+	public boolean isLibrary() {
+		return library;
+	}
+
 	public boolean isDirty() {
 		return dirty;
 	}
 
 	public void save() throws IOException {
+		if(library) {
+			return;
+		}
 		Files.write(file.toPath(), editor.getContent().getBytes(StandardCharsets.UTF_8));
 		dirty = false;
 		updateTitle();
@@ -88,6 +103,6 @@ public class EditorTab {
 	}
 
 	void updateTitle() {
-		item.setText((dirty ? "*" : "") + file.getName());
+		item.setText((dirty ? "*" : "") + file.getName() + (library ? " (read-only)" : ""));
 	}
 }

@@ -181,6 +181,8 @@ public class MenuBuilder {
 		menuItem(source, "Convert Line Endings to Windows (CRLF)", 0, () -> w.withEditor(t -> t.editor.convertLineEndings(LineEndings.WINDOWS)));
 		menuItem(source, "Add Import", SWT.MOD1 | SWT.SHIFT | 'M', () -> w.withEditor(t -> w.importActions.addImport(t)));
 		menuItem(source, "Quick Fix", SWT.MOD1 | '1', () -> w.withEditor(t -> w.importActions.quickFix(t)));
+		menuItem(source, "Assign Selection to Local Variable", SWT.SHIFT | SWT.CTRL | 'L', () -> w.withEditor(t -> w.refactorActions.assignToLocal(t)));
+		menuItem(source, "Add Static Import", SWT.MOD1 | SWT.ALT | 'M', () -> w.withEditor(t -> w.refactorActions.addStaticImport(t)));
 		Menu navigate = submenu(bar, "Navigate");
 		menuItem(navigate, "Show Current File in Sidebar", SWT.MOD1 | SWT.ALT | 'W', () -> w.showInSidebar());
 		menuItem(navigate, "Go to Method in File...", SWT.MOD1 | 'O', () -> w.goToMethod());

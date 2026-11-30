@@ -7,6 +7,9 @@ A small desktop editor (SWT) for Eclipse-style Java projects. It opens a project
 ## Features
 
 - **Editor:** syntax colouring (dark and light themes), content assist, imports, quick fixes and formatting, all based on javac's analysis of the project. Selecting an identifier highlights its other uses. Errors and warnings are marked in the left margin and on a strip beside the scrollbar (click a mark to go to its line), and files with errors are marked in the sidebar.
+- **Refactoring:** Source > Assign Selection to Local Variable declares a variable of the right type (adding imports as needed) for the selected expression: a whole statement such as `names.stream();` becomes the declaration, and part of a statement moves to a declaration above it. With nothing selected it uses the statement at the cursor. It declines where moving the code would not compile or would change how often it runs (loop conditions, for example). Source > Add Static Import, on a call such as `Math.max(a, b)`, adds `import static java.lang.Math.max;` and removes the class name from the file's calls to it; on an unknown call such as `assertEquals(a, b)` it offers the imported and common classes that have that method.
+- **Library code:** Open Declaration and Open Implementation on something from the JDK or a jar open it in a read-only tab, at the method. The source is used when there is some: the JDK's `lib/src.zip` (some Linux distributions package it separately), the `sourcepath` attached to the jar in `.classpath`, a `-sources.jar`, `-src.jar` or `.zip` of the same kind beside the jar, or sources inside the jar itself. Otherwise the class is shown as bytecode, disassembled by `javap`. When the project also overrides a library method that has code, Open Implementation lists the library's version too. The files shown are kept in `~/.javapad/library`.
+- **Unexpected errors:** an exception inside the IDE opens a dialog with the stack trace (to copy, then continue or exit) instead of ending the program.
 - **Tabs:** drag an editor tab along its tab strip to reorder it, onto another group's strip to move it, or onto the edge of an editor to split the view (side by side or stacked); empty groups close themselves. Tabs of the side and bottom panels can be reordered by dragging too; close one with its x and bring it back from View > Show or with Ctrl+3.
 - **AI chat:** a bottom tab with a dropdown to choose Claude Code or OpenCode, both running in the multipass virtual machine `claude` (`multipass exec claude -- ...`), so `opencode` has to be installed there too (the pane looks in `~/.opencode/bin` and other usual places if it is not on the login `PATH`). Each prompt is sent with the path of the project; the tab shows that it is waiting and what the AI does meanwhile (its thinking in dim italics, the tools it uses), then the answer (bullets and **bold** are formatted). Claude runs with `-p --permission-mode auto` and OpenCode with `run --auto --format json`; each keeps its own session, so switching AIs keeps both conversations. You type the prompt on the last line and press Enter (Shift+Enter for a new line); Stop (a button beside the AI dropdown, or in the tab's right-click menu) ends the wait and keeps what arrived, and Clear in that menu starts new conversations.
 - **Build, run, test:** compiles in process, runs main classes and JUnit 4 or 5 tests, and shows problems, console output (which also takes input) and test results.
@@ -14,8 +17,8 @@ A small desktop editor (SWT) for Eclipse-style Java projects. It opens a project
 - **Terminal:** a tab with your login shell on a real pseudo-terminal (colours, full-screen programs, scrollback), starting in the project folder.
 - **Outline:** the Outline tab in the sidebar lists the types, methods and fields of the open file in source order, highlights the one around the caret, and jumps to the one you choose.
 - **Navigation:** open a declaration or implementation, go to a method of the current file by name (Ctrl+O, like Eclipse's quick outline), call hierarchy, open a file by name, search the project's files, a toolbar button (and Ctrl+Alt+W) shows the open file in the sidebar (a Stop button in the Search tab's header ends a long search and keeps what it found).
-- **Whitespace and line endings:** View > Show Whitespace draws spaces, tabs and the line ending (LF or CRLF) of each line; Source > Convert Line Endings switches a file to Unix or Windows endings.
-- **Git:** status in the sidebar (untracked files greyed, modified files green, files with merge conflicts marked; modified lines are marked in the editor margin), assume-unchanged toggle, commit (also a toolbar button), branches and the usual commands, a history view with a commit graph, and side by side file comparison.
+- **Whitespace and line endings:** View > Show Whitespace draws spaces, tabs and the line ending (LF or CRLF) of each line; Source > Convert Line Endings switches a file to Unix or Windows endings. Format and Organize Imports keep the file's line endings, including files with mixed or old Mac (CR) endings.
+- **Git:** status in the sidebar (untracked files greyed, modified files green, files with merge conflicts marked; modified lines are marked in the editor margin), assume-unchanged toggle, commit (also a toolbar button), branches and the usual commands, a history view with a commit graph, and side by side file comparison, with bars in the margins beside the lines that differ and a strip showing where all the differences are (green added, red removed, blue changed; click one to go to it).
 
 | History | Comparing a file with an earlier version |
 | --- | --- |
@@ -45,7 +48,9 @@ Without Maven: put the jars in `lib/` on the class path, compile `src/main/java`
 | Ctrl+1 | Quick fix (import a missing type, or correct a package that does not match the folder) |
 | Ctrl+Shift+O / Ctrl+Shift+F | Organize imports / format |
 | Alt+Shift+Up / Alt+Shift+Down | Expand / shrink the selection to the enclosing code |
-| F3 | Open declaration |
+| F3 / Ctrl+T | Open declaration / implementation |
+| Shift+Ctrl+L | Assign selection to a local variable |
+| Ctrl+Alt+M | Add static import |
 | Ctrl+Shift+J | Open test or tested class |
 | Ctrl+B | Build |
 | Ctrl+R / F11 | Run the active file / repeat the last run |
@@ -79,4 +84,4 @@ Code style: tabs, `if(`, braces on every block, the opening brace on the same li
 
 ## Headless runs
 
-`Automation` reads `-Djavapad.*` properties (`open`, `action`, `tab`, `shot`, …) so a run can be driven and screenshotted under `xvfb-run`; see the constants at the top of `ui/Automation.java`. Run with `-Djavapad.theme=light` for the light theme.
+`Automation` reads `-Djavapad.*` properties (`open`, `action`, `tab`, `shot`, …) so a run can be driven and screenshotted under `xvfb-run`; see the constants at the top of `ui/action/Automation.java`. Run with `-Djavapad.theme=light` for the light theme.

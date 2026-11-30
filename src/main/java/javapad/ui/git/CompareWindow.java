@@ -6,12 +6,14 @@ import javapad.ui.dialog.ConfirmDialog;
 import javapad.ui.editor.EditorTabs;
 import javapad.ui.editor.ReadOnlyText;
 
+import java.util.ArrayList;
 import java.util.List;
 import javapad.git.LineDiff;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
@@ -32,8 +34,12 @@ public class CompareWindow {
 	private final Shell shell;
 	private final StyledText left;
 	private final StyledText right;
+	private final DiffRuler ruler;
+	// the runs of rows that differ, for the markers in the margins
+	private List<LineDiff.Block> blocks = new ArrayList<LineDiff.Block>();
 	private boolean syncing;
 	private int generation;
+	private static final int MARKER_WIDTH = 4;
 
 	static class Entry {
 		final String path;
@@ -97,7 +103,7 @@ public class CompareWindow {
 			}
 		}
 		Composite sides = new Composite(outer, SWT.NONE);
-		GridLayout sl = new GridLayout(2, true);
+		GridLayout sl = new GridLayout(3, false);
 		sl.marginWidth = 0;
 		sl.marginHeight = 0;
 		sl.horizontalSpacing = 2;
@@ -106,8 +112,15 @@ public class CompareWindow {
 		sides.setBackground(theme.chrome);
 		header(sides, leftTitle);
 		header(sides, rightTitle);
+		header(sides, "");
 		left = text(sides);
 		right = text(sides);
+		ruler = new DiffRuler(sides, theme, row -> showRow(row));
+		GridData rulerData = new GridData(SWT.FILL, SWT.FILL, false, true);
+		rulerData.widthHint = DiffRuler.WIDTH;
+		ruler.getControl().setLayoutData(rulerData);
+		left.addListener(SWT.Paint, e -> paintMarkers(left, e.gc));
+		right.addListener(SWT.Paint, e -> paintMarkers(right, e.gc));
 		left.addListener(SWT.Paint, e -> follow(left, right));
 		right.addListener(SWT.Paint, e -> follow(right, left));
 		if(list != null) {
@@ -131,17 +144,50 @@ public class CompareWindow {
 		l.setText(text);
 		l.setBackground(theme.chrome);
 		l.setForeground(theme.foreground);
-		l.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		GridData data = new GridData(SWT.FILL, SWT.CENTER, !text.isEmpty(), false);
+		// the same hint for both sides, so they share the width equally; none for the column of the ruler
+		data.widthHint = text.isEmpty() ? DiffRuler.WIDTH : 100;
+		l.setLayoutData(data);
 	}
 
 	StyledText text(Composite parent) {
 		StyledText t = new StyledText(parent, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL | SWT.READ_ONLY);
-		t.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
+		GridData data = new GridData(SWT.FILL, SWT.FILL, true, true);
+		data.widthHint = 100;
+		t.setLayoutData(data);
+		t.setLeftMargin(MARKER_WIDTH + 5);
+		t.setTabs(4);
 		t.setFont(theme.font);
 		t.setBackground(theme.background);
 		t.setForeground(theme.foreground);
 		ReadOnlyText.installKeys(t);
 		return t;
+	}
+
+	// a bar in the left margin beside every line that differs, on both sides so the two can be matched up
+	void paintMarkers(StyledText t, GC gc) {
+		int height = t.getClientArea().height;
+		int lines = t.getLineCount();
+		for(LineDiff.Block block : blocks) {
+			if(block.start >= lines) {
+				break;
+			}
+			int top = t.getLinePixel(block.start);
+			int bottom = t.getLinePixel(Math.min(lines, block.start + block.length));
+			if(bottom > 0 && top < height) {
+				gc.setBackground(DiffRuler.color(theme, block.kind));
+				gc.fillRectangle(1, top, MARKER_WIDTH, bottom - top);
+			}
+		}
+	}
+
+	// scrolls both sides to a row, with a few lines above it
+	void showRow(int row) {
+		int top = Math.max(0, row - 3);
+		left.setTopIndex(top);
+		right.setTopIndex(top);
+		left.redraw();
+		right.redraw();
 	}
 
 	// keeps the other side at the same scroll position
@@ -163,6 +209,8 @@ public class CompareWindow {
 		}
 		Entry entry = entries.get(index);
 		int mine = ++generation;
+		blocks = new ArrayList<LineDiff.Block>();
+		ruler.setBlocks(blocks, 0);
 		left.setText("Loading...");
 		right.setText("");
 		w.git.background(() -> {
@@ -205,8 +253,8 @@ public class CompareWindow {
 				right.setLineBackground(i, 1, added);
 			}
 		}
-		int top = Math.max(0, first - 3);
-		left.setTopIndex(top);
-		right.setTopIndex(top);
+		blocks = LineDiff.blocks(rows);
+		ruler.setBlocks(blocks, rows.size());
+		showRow(Math.max(0, first));
 	}
 }

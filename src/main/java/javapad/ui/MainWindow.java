@@ -5,6 +5,7 @@ import javapad.ui.action.FileActions;
 import javapad.ui.action.ImportActions;
 import javapad.ui.action.MenuBuilder;
 import javapad.ui.action.NavigationActions;
+import javapad.ui.action.RefactorActions;
 import javapad.ui.action.RunController;
 import javapad.ui.chat.ChatPane;
 import javapad.ui.chat.Prompt;
@@ -44,6 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import javapad.lang.FileSearch;
+import javapad.lang.LibrarySource;
 import javapad.git.GitStatus;
 import javapad.model.EclipseProject;
 import javapad.model.GitIgnore;
@@ -110,6 +112,7 @@ public class MainWindow {
 	public FileActions files;
 	final CodeAssist assist;
 	public ImportActions importActions;
+	public RefactorActions refactorActions;
 	public NavigationActions navigation;
 	private FindDialog findDialog;
 	private final MenuBuilder menus = new MenuBuilder(this);
@@ -152,6 +155,7 @@ public class MainWindow {
 		editors = new EditorTabs(vertical, theme);
 		editors.setAssist(assist);
 		navigation = new NavigationActions(shell, assist, loc -> openLine(loc), f -> editors.open(f), () -> project);
+		navigation.setLibraryOpener(view -> openLibrary(view));
 		editors.setNavigation(navigation);
 		editors.setTabHook(tab -> tabOpened(tab));
 		editors.setActiveHook(tab -> outlinePane.setEditor(tab));
@@ -204,6 +208,7 @@ public class MainWindow {
 		vertical.setWeights(new int[] {60, 40});
 		run = new RunController(display, shell, editors, console, problemsPane, junitPane, assist, bottomTabs, consoleTab, problemsTab, junitTab, () -> currentFile(), () -> refreshSources(), m -> error(m));
 		importActions = new ImportActions(shell, assist, () -> project);
+		refactorActions = new RefactorActions(shell, assist);
 		menus.addToolItems(toolbar);
 		showToolbar(Theme.loadToolbar());
 		files = new FileActions(shell, () -> project, () -> activeTree(), () -> sourceTab.selected(), () -> refreshTrees(), l -> open(l), m -> error(m), editors, () -> git.repo(), () -> refreshAll());
@@ -465,6 +470,14 @@ public class MainWindow {
 		EditorTab tab = editors.open(loc.file);
 		if(tab != null) {
 			tab.editor.goTo(loc.line, loc.column);
+		}
+	}
+
+	// shows library source or bytecode at the declaration that was asked for
+	void openLibrary(LibrarySource.View view) {
+		EditorTab tab = editors.openLibrary(view.file);
+		if(tab != null) {
+			tab.editor.goTo(view.line, view.column);
 		}
 	}
 

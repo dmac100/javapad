@@ -115,7 +115,8 @@ public class CodeMask {
 
 	// One flag per character of the text; the newlines count as code.
 	public static boolean[] flags(String text) {
-		List<String> lines = Arrays.asList(text.split("\n", -1));
+		// a carriage return on its own ends a line too; the replacement keeps every offset
+		List<String> lines = Arrays.asList(text.replaceAll("\r(?!\n)", "\n").split("\n", -1));
 		CodeMask mask = of(lines);
 		boolean[] out = new boolean[text.length()];
 		int at = 0;

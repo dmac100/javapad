@@ -179,7 +179,7 @@ public class FindDialog {
 
 	void replace() {
 		StyledText text = editor.get();
-		if(!foundMatch || text == null || matchStart + matchLength > text.getCharCount()) {
+		if(!foundMatch || text == null || !text.getEditable() || matchStart + matchLength > text.getCharCount()) {
 			return;
 		}
 		if(text.getTextRange(matchStart, matchLength).equals(matchText)) {
@@ -192,7 +192,7 @@ public class FindDialog {
 	void replaceAll() {
 		StyledText text = editor.get();
 		Pattern pattern = findText.getText().isEmpty() ? null : pattern();
-		if(text == null || pattern == null) {
+		if(text == null || !text.getEditable() || pattern == null) {
 			return;
 		}
 		String content = text.getText();

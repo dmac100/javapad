@@ -38,22 +38,15 @@ public class JavaFormatter {
 
 	// Formats lines from..to (0-based, inclusive); the rest of the file only provides context.
 	public static Result format(String text, int from, int to) {
-		boolean crlf = text.contains("\r\n");
-		String[] split = text.replace("\r\n", "\n").split("\n", -1);
-		List<String> lines = new ArrayList<String>(Arrays.asList(split));
+		// each line keeps its own line break, whatever mix of them the file has
+		List<String> ends = new ArrayList<String>();
+		List<String> lines = LineEndings.split(text, ends);
 		to = Math.min(to, lines.size() - 1);
 		from = Math.max(from, 0);
-		to = join(lines, from, to);
+		to = join(lines, ends, from, to);
 		to = spacing(lines, from, to);
 		indent(lines, from, to);
-		StringBuilder sb = new StringBuilder();
-		for(int i = 0; i < lines.size(); i++) {
-			if(i > 0) {
-				sb.append(crlf ? "\r\n" : "\n");
-			}
-			sb.append(lines.get(i));
-		}
-		return new Result(sb.toString(), to);
+		return new Result(LineEndings.join(lines, ends), to);
 	}
 
 	static boolean plain(CodeMask s, int i) {
@@ -61,7 +54,7 @@ public class JavaFormatter {
 	}
 
 	// "{" on its own line moves up to the end of the previous line; "}" then "else"/"catch"/"finally" become "} else".
-	static int join(List<String> lines, int from, int to) {
+	static int join(List<String> lines, List<String> ends, int from, int to) {
 		CodeMask s = CodeMask.of(lines);
 		int i = Math.max(from + 1, 1);
 		// work on a copy of the scan arrays that shrinks with the lines
@@ -87,6 +80,8 @@ public class JavaFormatter {
 				code.set(i - 1, stripEnd(code.get(i - 1)) + " " + code.get(i).trim());
 				comment.set(i - 1, comment.get(i));
 				lines.remove(i);
+				ends.set(i - 1, ends.get(i));
+				ends.remove(i);
 				code.remove(i);
 				comment.remove(i);
 				start.remove(i);

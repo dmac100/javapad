@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import javapad.lang.LibrarySource;
 import javapad.lang.Occurrences;
 import javapad.model.Problem;
 import org.eclipse.swt.SWT;
@@ -239,7 +240,16 @@ public class EditorTabs implements TabDrag.Host {
 		}
 	}
 
+	// A file of library source or bytecode: read-only, without the analysis that belongs to the project's own files.
+	public EditorTab openLibrary(File requested) {
+		return open(requested, true);
+	}
+
 	public EditorTab open(File requested) {
+		return open(requested, requested.toPath().toAbsolutePath().startsWith(LibrarySource.defaultCache().toPath().toAbsolutePath()));
+	}
+
+	private EditorTab open(File requested, boolean library) {
 		File file = canonical(requested);
 		for(EditorTab tab : tabs()) {
 			if(canonical(tab.file).equals(file)) {
@@ -253,7 +263,10 @@ public class EditorTabs implements TabDrag.Host {
 			EditorTab tab = new EditorTab(currentFolder(), file, theme);
 			tab.editor.setProblems(problemsFor(file));
 			tab.editor.setCompileHook(compileHook);
-			boolean java = tab.file.getName().endsWith(".java");
+			boolean java = tab.file.getName().endsWith(".java") && !library;
+			if(library) {
+				tab.setLibrary();
+			}
 			if(assist != null && java) {
 				tab.editor.setAssist((t, o, d) -> assist.complete(tab.file, t, o, d));
 			}

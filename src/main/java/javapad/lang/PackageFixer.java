@@ -35,7 +35,8 @@ public class PackageFixer {
 		int[] span = declaration(content);
 		if(span == null) {
 			int at = skipTrivia(content, 0);
-			return content.substring(0, at) + "package " + pkg + ";\n\n" + content.substring(at);
+			String nl = LineEndings.of(content);
+			return content.substring(0, at) + "package " + pkg + ";" + nl + nl + content.substring(at);
 		}
 		if(pkg.isEmpty()) {
 			int end = span[1] + 1;
@@ -70,8 +71,9 @@ public class PackageFixer {
 			if(Character.isWhitespace(ch)) {
 				i++;
 			} else if(c.startsWith("//", i)) {
-				int nl = c.indexOf('\n', i);
-				i = nl < 0 ? c.length() : nl + 1;
+				while(i < c.length() && c.charAt(i) != '\n' && c.charAt(i) != '\r') {
+					i++;
+				}
 			} else if(c.startsWith("/*", i)) {
 				int end = c.indexOf("*/", i + 2);
 				i = end < 0 ? c.length() : end + 2;

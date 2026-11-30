@@ -100,7 +100,12 @@ public class ClasspathParser {
 				addSource(project, dir, path, main, visited);
 				break;
 			case "lib":
-				project.libraries.add(resolve(dir, path).getAbsoluteFile());
+				File library = resolve(dir, path).getAbsoluteFile();
+				project.libraries.add(library);
+				String sources = e.getAttribute("sourcepath");
+				if(!sources.isEmpty()) {
+					project.sourceAttachments.put(library, resolve(dir, sources).getAbsoluteFile());
+				}
 				break;
 			case "output":
 				if(main) {

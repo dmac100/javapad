@@ -16,12 +16,14 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javapad.lang.CodeModel;
 import javapad.lang.JavaAnalyzer;
+import javapad.lang.LibrarySource;
 import javapad.lang.Navigator;
 import javapad.lang.Outline;
 import javapad.model.EclipseProject;
 import javapad.run.TestFinder;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Shell;
@@ -34,6 +36,7 @@ public class NavigationActions {
 	private final Consumer<File> fileOpener;
 	private final Supplier<EclipseProject> project;
 	private Consumer<Target> hierarchy;
+	private Consumer<LibrarySource.View> libraryOpener;
 
 	public static class Target {
 		public Element element;
@@ -43,6 +46,9 @@ public class NavigationActions {
 		public CodeModel.Place variable;
 		public boolean method;
 		public boolean type;
+		// set when the declaration is in a library
+		public LibrarySource.Ref library;
+		public boolean isAbstract;
 	}
 
 	public NavigationActions(Shell shell, CodeAssist assist, Consumer<Location> lineOpener, Consumer<File> fileOpener, Supplier<EclipseProject> project) {
@@ -55,6 +61,28 @@ public class NavigationActions {
 
 	public void setHierarchy(Consumer<Target> hierarchy) {
 		this.hierarchy = hierarchy;
+	}
+
+	public void setLibraryOpener(Consumer<LibrarySource.View> opener) {
+		this.libraryOpener = opener;
+	}
+
+	// Finds the source (or disassembles the class) on the worker thread, then shows it.
+	void openLibrary(Target target, String title) {
+		EclipseProject p = project.get();
+		if(p == null) {
+			return;
+		}
+		assist.submit(() -> LibrarySource.find(p, target.library, LibrarySource.defaultCache()), view -> {
+			if(shell.isDisposed()) {
+				return;
+			}
+			if(view == null) {
+				info(title, "Neither source nor a class file was found for " + target.description + ".");
+			} else {
+				libraryOpener.accept(view);
+			}
+		});
 	}
 
 	public void callHierarchy(EditorTab tab, int offset) {
@@ -109,6 +137,10 @@ public class NavigationActions {
 			t.type = e instanceof TypeElement;
 			t.description = Navigator.describe(e, r);
 			t.declaration = Navigator.declaration(r, e);
+			if(t.declaration == null) {
+				t.library = LibrarySource.refOf(r, e);
+				t.isAbstract = e.getModifiers().contains(Modifier.ABSTRACT);
+			}
 			return t;
 		}, done);
 	}
@@ -127,8 +159,10 @@ public class NavigationActions {
 				}
 				if(place != null) {
 					open(place);
+				} else if(target.library != null) {
+					openLibrary(target, "Open Declaration");
 				} else {
-					info("Open Declaration", target.description + " comes from a library, so there is no source to open.");
+					info("Open Declaration", "There is no declaration to open for " + target.description + ".");
 				}
 			} else {
 				open(target.declaration);
@@ -138,6 +172,11 @@ public class NavigationActions {
 
 	public void openImplementation(EditorTab tab, int offset) {
 		resolve(tab, offset, true, target -> {
+			if(target != null && target.key == null && target.library != null) {
+				// a field of a library
+				openLibrary(target, "Open Implementation");
+				return;
+			}
 			if(target == null || target.key == null) {
 				info("Open Implementation", "Put the cursor on a method or a type.");
 				return;
@@ -162,19 +201,36 @@ public class NavigationActions {
 				open(target.variable);
 				return;
 			}
+			if(found.isEmpty() && target.library != null && !inProject(target, model)) {
+				openLibrary(target, "Open Implementation");
+				return;
+			}
 			if(found.isEmpty()) {
 				info("Open Implementation", "No implementations of " + target.description + " were found in this project.");
 				return;
+			}
+			// a library method with code of its own is an implementation too, besides the project's overrides
+			String own = null;
+			if(target.method && target.library != null && !target.isAbstract && !inProject(target, model)) {
+				own = target.description + "   (library)";
+				found.put(own, null);
 			}
 			if(found.size() == 1) {
 				open(found.values().iterator().next());
 				return;
 			}
 			String pick = ChoiceDialog.choose(shell, (target.method ? "Implementations of " : "Subtypes of ") + target.description, new ArrayList<String>(found.keySet()));
-			if(pick != null) {
+			if(pick != null && pick.equals(own)) {
+				openLibrary(target, "Open Implementation");
+			} else if(pick != null) {
 				open(found.get(pick));
 			}
 		});
+	}
+
+	// javac can see a project class only as a class file, in the output folder say; the model knows it has source
+	private static boolean inProject(Target target, CodeModel model) {
+		return model.method(target.key) != null || model.type(target.key) != null;
 	}
 
 	// Ctrl+O: the methods of the file in a popup, filtered as the name is typed, like Eclipse's quick outline.

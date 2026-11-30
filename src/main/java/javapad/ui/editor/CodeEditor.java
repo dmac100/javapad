@@ -16,6 +16,7 @@ import javapad.lang.JavaFormatter;
 import javapad.lang.LineEndings;
 import javapad.lang.Proposal;
 import javapad.lang.SelectionRanges;
+import javapad.lang.SourceChange;
 import javapad.model.Problem;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.Bullet;
@@ -716,14 +717,14 @@ public class CodeEditor {
 	}
 
 	public void undo() {
-		if(undo.isEmpty()) {
+		if(undo.isEmpty() || isReadOnly()) {
 			return;
 		}
 		Edit edit = undo.remove(undo.size() - 1);
 		replaying = true;
-		text.replaceTextRange(edit.start, edit.newText.length(), edit.oldText);
+		change(edit.start, edit.newText.length(), edit.oldText);
 		replaying = false;
-		text.setCaretOffset(edit.start + edit.oldText.length());
+		caretTo(edit.start + edit.oldText.length());
 		redo.add(edit);
 	}
 
@@ -733,10 +734,26 @@ public class CodeEditor {
 		}
 		Edit edit = redo.remove(redo.size() - 1);
 		replaying = true;
-		text.replaceTextRange(edit.start, edit.oldText.length(), edit.newText);
+		change(edit.start, edit.oldText.length(), edit.newText);
 		replaying = false;
-		text.setCaretOffset(edit.start + edit.newText.length());
+		caretTo(edit.start + edit.newText.length());
 		undo.add(edit);
+	}
+
+	// For library sources and bytecode: the text can be read, selected and copied, but not changed.
+	public void setReadOnly() {
+		text.setEditable(false);
+	}
+
+	public boolean isReadOnly() {
+		return !text.getEditable();
+	}
+
+	// Shows the result of a refactoring, as one undo step, with its new name selected.
+	public void apply(SourceChange change) {
+		replaceContentMinimal(change.text);
+		select(change.selectStart, change.selectStart + change.selectLength);
+		text.setFocus();
 	}
 
 	public void insertImport(String fqn, String pkg) {
@@ -780,6 +797,9 @@ public class CodeEditor {
 
 	// Swaps in new content by replacing only the part that differs, so undo is one step and the caret and scroll position hold.
 	public void replaceContentMinimal(String newContent) {
+		if(isReadOnly()) {
+			return;
+		}
 		String old = text.getText();
 		int prefix = 0;
 		int limit = Math.min(old.length(), newContent.length());
@@ -790,14 +810,55 @@ public class CodeEditor {
 		while(suffix < limit - prefix && old.charAt(old.length() - 1 - suffix) == newContent.charAt(newContent.length() - 1 - suffix)) {
 			suffix++;
 		}
+		// the widget refuses a change that starts or ends between the "\r" and the "\n" of a line break
+		while(prefix > 0 && (splitsBreak(old, prefix) || splitsBreak(newContent, prefix))) {
+			prefix--;
+		}
+		while(suffix > 0 && (splitsBreak(old, old.length() - suffix) || splitsBreak(newContent, newContent.length() - suffix))) {
+			suffix--;
+		}
 		int caret = text.getCaretOffset();
 		int topOffset = text.getOffsetAtLine(text.getTopIndex());
 		int delta = newContent.length() - old.length();
 		int oldEnd = old.length() - suffix;
-		text.replaceTextRange(prefix, oldEnd - prefix, newContent.substring(prefix, newContent.length() - suffix));
-		text.setCaretOffset(caret >= oldEnd ? caret + delta : Math.min(caret, prefix + (newContent.length() - suffix - prefix)));
+		change(prefix, oldEnd - prefix, newContent.substring(prefix, newContent.length() - suffix));
+		caretTo(caret >= oldEnd ? caret + delta : Math.min(caret, newContent.length() - suffix));
 		int newTop = topOffset >= oldEnd ? topOffset + delta : Math.min(topOffset, text.getCharCount());
 		text.setTopIndex(text.getLineAtOffset(Math.max(0, Math.min(newTop, text.getCharCount()))));
+	}
+
+	// Replaces part of the text. SWT's line table gets corrupted by partial changes around a "\r" that stands alone,
+	// so then the whole text is set again, which rebuilds the table.
+	private void change(int start, int length, String replacement) {
+		String old = text.getText();
+		String result = old.substring(0, start) + replacement + old.substring(start + length);
+		if(hasLoneReturn(old) || hasLoneReturn(result)) {
+			int top = text.getTopIndex();
+			text.setText(result);
+			text.setTopIndex(top);
+		} else {
+			text.replaceTextRange(start, length, replacement);
+		}
+	}
+
+	// moves the caret, keeping it in the text and out of the middle of a line break, which the widget refuses
+	private void caretTo(int offset) {
+		int at = Math.max(0, Math.min(offset, text.getCharCount()));
+		boolean inside = at > 0 && at < text.getCharCount() && splitsBreak(text.getTextRange(at - 1, 2), 1);
+		text.setCaretOffset(inside ? at - 1 : at);
+	}
+
+	private static boolean hasLoneReturn(String s) {
+		for(int i = s.indexOf('\r'); i >= 0; i = s.indexOf('\r', i + 1)) {
+			if(i + 1 >= s.length() || s.charAt(i + 1) != '\n') {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean splitsBreak(String s, int at) {
+		return at > 0 && at < s.length() && s.charAt(at - 1) == '\r' && s.charAt(at) == '\n';
 	}
 
 	public void setNavigation(Navigation navigation) {
@@ -876,7 +937,7 @@ public class CodeEditor {
 			String between = content.substring(imp.offset, wordStart);
 			text.replaceTextRange(imp.offset, caret - imp.offset, imp.text + between + insert);
 			newCaret = imp.offset + imp.text.length() + between.length() + insert.length() - back;
-			addedLines = imp.text.length() - imp.text.replace("\n", "").length();
+			addedLines = LineEndings.split(imp.text, new ArrayList<String>()).size() - 1;
 		} else {
 			text.replaceTextRange(wordStart, caret - wordStart, insert);
 			newCaret = wordStart + insert.length() - back;
@@ -889,6 +950,10 @@ public class CodeEditor {
 	void keyPressed(VerifyEvent e) {
 		boolean ctrl = (e.stateMask & SWT.MOD1) != 0;
 		boolean shift = (e.stateMask & SWT.SHIFT) != 0;
+		if(isReadOnly() && editingKey(e, ctrl, shift)) {
+			e.doit = false;
+			return;
+		}
 		if(popup.handleKey(e) || shortcut(e, ctrl, shift)) {
 			return;
 		}
@@ -896,6 +961,13 @@ public class CodeEditor {
 			return;
 		}
 		typed(e, shift);
+	}
+
+	// the keys the editor itself would change the text with
+	private static boolean editingKey(VerifyEvent e, boolean ctrl, boolean shift) {
+		boolean moveLine = (e.stateMask & SWT.ALT) != 0 && !shift && (e.keyCode == SWT.ARROW_UP || e.keyCode == SWT.ARROW_DOWN);
+		boolean typing = !ctrl && (e.character == '\t' || e.character == '\r' || e.character == '\n' || e.character == '}');
+		return moveLine || typing || ctrl && (e.keyCode == 'd' || e.keyCode == ' ');
 	}
 
 	// Ctrl and Alt commands and Home; true when the key was handled here.

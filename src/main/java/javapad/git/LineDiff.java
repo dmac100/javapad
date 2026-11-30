@@ -29,12 +29,42 @@ public class LineDiff {
 		}
 	}
 
+	// A run of neighbouring rows that differ in the same way.
+	public static class Block {
+		public final int kind;
+		public final int start;
+		public final int length;
+
+		Block(int kind, int start, int length) {
+			this.kind = kind;
+			this.start = start;
+			this.length = length;
+		}
+	}
+
+	public static List<Block> blocks(List<Row> rows) {
+		List<Block> list = new ArrayList<Block>();
+		int i = 0;
+		while(i < rows.size()) {
+			int kind = rows.get(i).kind;
+			int end = i + 1;
+			while(end < rows.size() && rows.get(end).kind == kind) {
+				end++;
+			}
+			if(kind != SAME) {
+				list.add(new Block(kind, i, end - i));
+			}
+			i = end;
+		}
+		return list;
+	}
+
 	public static List<String> lines(String text) {
 		if(text.isEmpty()) {
 			return new ArrayList<String>();
 		}
-		List<String> list = new ArrayList<String>(Arrays.asList(text.replace("\r\n", "\n").split("\n", -1)));
-		if(text.endsWith("\n")) {
+		List<String> list = new ArrayList<String>(Arrays.asList(text.split("\r\n|\r|\n", -1)));
+		if(text.endsWith("\n") || text.endsWith("\r")) {
 			list.remove(list.size() - 1);
 		}
 		return list;

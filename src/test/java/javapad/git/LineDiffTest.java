@@ -62,4 +62,17 @@ public class LineDiffTest {
 		assertEquals(new java.util.HashSet<Integer>(), LineDiff.changedLines("a\nb\n", "a\nb\n"));
 		assertEquals(new java.util.HashSet<Integer>(), LineDiff.changedLines("a\nb\n", "a\n"));
 	}
+
+	@Test
+	public void neighbouringDifferencesOfOneKindFormABlock() {
+		java.util.List<LineDiff.Block> blocks = LineDiff.blocks(LineDiff.diff("a\nb\nc\nd\ne\n", "a\nB\nC\nd\ne\nf\ng\n"));
+		org.junit.Assert.assertEquals(2, blocks.size());
+		org.junit.Assert.assertEquals(LineDiff.CHANGED, blocks.get(0).kind);
+		org.junit.Assert.assertEquals(1, blocks.get(0).start);
+		org.junit.Assert.assertEquals(2, blocks.get(0).length);
+		org.junit.Assert.assertEquals(LineDiff.ADDED, blocks.get(1).kind);
+		org.junit.Assert.assertEquals(5, blocks.get(1).start);
+		org.junit.Assert.assertEquals(2, blocks.get(1).length);
+		org.junit.Assert.assertTrue(LineDiff.blocks(LineDiff.diff("a\n", "a\n")).isEmpty());
+	}
 }

@@ -26,6 +26,8 @@ public class Automation {
 	static final String EARLY = "javapad.early";
 	static final String COMMAND_TEXT = "javapad.commandtext";
 	static final String COMMAND_RUN = "javapad.commandrun";
+	// text of the open file to select before an action; a "|" in it puts the cursor there instead
+	static final String PICK = "javapad.pick";
 
 	private final MainWindow window;
 	private final Display display;
@@ -65,6 +67,19 @@ public class Automation {
 		} else if(action.equals("command")) {
 			command(shot);
 			finish.run();
+		} else if(action.equals("declaration") || action.equals("implementation") || action.equals("local") || action.equals("staticimport")
+			|| action.equals("format") || action.equals("organize") || action.equals("compare")) {
+			// once the project has been analyzed
+			display.timerExec(4000, () -> {
+				editorAction(action);
+				finish.run();
+			});
+		} else if(action.equals("crash")) {
+			display.timerExec(1000, () -> {
+				// the dialog runs its own event loop, so the shot is arranged first
+				finish.run();
+				throw new IllegalStateException("A test crash from -Djavapad.action=crash");
+			});
 		} else if(action.equals("method")) {
 			method(shot);
 			finish.run();
@@ -90,6 +105,45 @@ public class Automation {
 		} else if(shot != null) {
 			finish.run();
 		}
+	}
+
+	void editorAction(String action) {
+		EditorTab tab = window.editors.active();
+		if(tab == null) {
+			return;
+		}
+		pick(tab, System.getProperty(PICK, ""));
+		int offset = tab.editor.getControl().getCaretOffset();
+		if(action.equals("declaration")) {
+			window.navigation.openDeclaration(tab, offset);
+		} else if(action.equals("implementation")) {
+			window.navigation.openImplementation(tab, offset);
+		} else if(action.equals("local")) {
+			window.refactorActions.assignToLocal(tab);
+		} else if(action.equals("staticimport")) {
+			window.refactorActions.addStaticImport(tab);
+		} else if(action.equals("format")) {
+			window.format(tab);
+		} else if(action.equals("organize")) {
+			window.importActions.organize(tab);
+		} else {
+			window.git.compareWithHead(tab.file);
+		}
+	}
+
+	void pick(EditorTab tab, String pick) {
+		int bar = pick.indexOf('|');
+		String wanted = pick.replace("|", "");
+		int at = wanted.isEmpty() ? -1 : tab.editor.getContent().indexOf(wanted);
+		if(at < 0) {
+			return;
+		}
+		if(bar >= 0) {
+			tab.editor.getControl().setSelection(at + bar);
+		} else {
+			tab.editor.getControl().setSelection(at, at + wanted.length());
+		}
+		tab.editor.getControl().showSelection();
 	}
 
 	// shows the bottom tab, waits, then takes the screenshot and closes the window

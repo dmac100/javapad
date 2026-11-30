@@ -103,6 +103,9 @@ public class ImportActions {
 			return;
 		}
 		CodeEditor ed = tab.editor;
+		if(ed.isReadOnly()) {
+			return;
+		}
 		String content = ed.getContent();
 		JavaAnalyzer analyzer = assist.analyzer();
 		TypeIndex index = assist.index();
@@ -154,7 +157,7 @@ public class ImportActions {
 
 	// Ctrl+1: fix a package that does not match the folder, else add the import for an unresolved type on the caret's line.
 	public void quickFix(EditorTab tab) {
-		if(fixPackage(tab)) {
+		if(tab.isLibrary() || fixPackage(tab)) {
 			return;
 		}
 		if(!ready()) {

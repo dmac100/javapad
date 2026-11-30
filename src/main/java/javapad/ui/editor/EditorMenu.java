@@ -91,6 +91,9 @@ public class EditorMenu {
 		javaItems.add(contextItem(menu, "Format\tCtrl+Shift+F", () -> w.format(tab)));
 		javaItems.add(contextItem(menu, "Organize Imports\tCtrl+Shift+O", () -> w.importActions.organize(tab)));
 		new MenuItem(menu, SWT.SEPARATOR);
+		javaItems.add(contextItem(menu, "Assign Selection to Local Variable\tShift+Ctrl+L", () -> w.refactorActions.assignToLocal(tab)));
+		javaItems.add(contextItem(menu, "Add Static Import\tCtrl+Alt+M", () -> w.refactorActions.addStaticImport(tab)));
+		new MenuItem(menu, SWT.SEPARATOR);
 		javaItems.add(contextItem(menu, "Run Test at Cursor\tCtrl+Alt+R", () -> w.run.runTestAtCursor()));
 		javaItems.add(contextItem(menu, "Go to Matching Bracket\tCtrl+Shift+P", () -> tab.editor.goToMatchingBracket()));
 		new MenuItem(menu, SWT.SEPARATOR);
@@ -112,7 +115,7 @@ public class EditorMenu {
 			cut.setEnabled(t.getSelectionCount() > 0);
 			copy.setEnabled(t.getSelectionCount() > 0);
 			for(MenuItem item : javaItems) {
-				item.setEnabled(java);
+				item.setEnabled(java && !tab.isLibrary());
 			}
 		});
 	}

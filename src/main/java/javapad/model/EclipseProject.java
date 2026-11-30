@@ -4,8 +4,10 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public class EclipseProject {
@@ -14,6 +16,8 @@ public class EclipseProject {
 	public final List<File> sourceFolders = new ArrayList<File>();
 	public File outputFolder;
 	public final Set<File> libraries = new LinkedHashSet<File>();
+	// the sources .classpath attaches to a library (its sourcepath attribute), as a jar, zip or folder
+	public final Map<File, File> sourceAttachments = new HashMap<File, File>();
 	public final List<String> warnings = new ArrayList<String>();
 	public boolean junit4;
 	public boolean junit5;

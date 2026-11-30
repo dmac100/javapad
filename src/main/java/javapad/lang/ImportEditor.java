@@ -8,8 +8,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class ImportEditor {
-	static final Pattern IMPORT = Pattern.compile("(?m)^[ \\t]*import[ \\t]+(static[ \\t]+)?([\\w.]+(?:\\.\\*)?)[ \\t]*;[^\\n]*\\n?");
-	static final Pattern PACKAGE = Pattern.compile("(?m)^[ \\t]*package[ \\t]+([\\w.]+)[ \\t]*;[^\\n]*\\n?");
+	// what may follow the ';' and still belong to the statement: blanks, a line comment and the line break
+	private static final String TAIL = "(?:[ \\t\\f]*(?://[^\\r\\n]*)?(?:\\r\\n|\\r|\\n))?";
+	// a statement starts its line, or follows another one on the same line
+	private static final String HEAD = "(?m)(?:^|(?<=;))[ \\t\\f]*";
+	static final Pattern IMPORT = Pattern.compile(HEAD + "import[ \\t\\f]+(static[ \\t\\f]+)?([\\w$.]+(?:\\.\\*)?)[ \\t\\f]*;" + TAIL);
+	static final Pattern PACKAGE = Pattern.compile(HEAD + "package[ \\t\\f]+([\\w$.]+)[ \\t\\f]*;" + TAIL);
 	static final String[] ORDER = {"java", "javax", "org", "com"};
 
 	public static class Edit {
@@ -32,14 +36,19 @@ public class ImportEditor {
 	}
 
 	public static String packageOf(String text) {
-		Matcher m = PACKAGE.matcher(text);
-		return m.find() ? m.group(1) : "";
+		Matcher m = findPackage(text, CodeMask.flags(text));
+		return m == null ? "" : m.group(1);
 	}
 
 	static List<Item> items(String text) {
 		List<Item> list = new ArrayList<Item>();
+		boolean[] code = CodeMask.flags(text);
 		Matcher m = IMPORT.matcher(text);
 		while(m.find()) {
+			// not one that is commented out or inside a text block
+			if(!code[text.indexOf("import", m.start())]) {
+				continue;
+			}
 			Item item = new Item();
 			item.start = m.start();
 			item.end = m.end();
@@ -48,6 +57,30 @@ public class ImportEditor {
 			list.add(item);
 		}
 		return list;
+	}
+
+	// the package declaration, or null
+	private static Matcher findPackage(String text, boolean[] code) {
+		Matcher m = PACKAGE.matcher(text);
+		while(m.find()) {
+			if(code[text.indexOf("package", m.start())]) {
+				return m;
+			}
+		}
+		return null;
+	}
+
+	private static boolean endsLine(String text) {
+		return text.endsWith("\n") || text.endsWith("\r");
+	}
+
+	private static boolean startsLine(String text, int at) {
+		return text.startsWith("\n", at) || text.startsWith("\r", at);
+	}
+
+	// new text is written with "\n" and then given the file's own line break
+	private static Edit insert(String text, int offset, String added) {
+		return new Edit(offset, 0, added.replace("\n", LineEndings.of(text)));
 	}
 
 	public static List<String> imports(String text, boolean statics) {
@@ -118,28 +151,68 @@ public class ImportEditor {
 			int offset = next != null ? next.start : regular.get(regular.size() - 1).end;
 			String prefix = "";
 			String suffix = "";
-			if(next == null && !text.substring(0, offset).endsWith("\n")) {
+			if(next == null && !endsLine(text.substring(0, offset))) {
 				prefix = "\n";
 			}
-			if(prev != null && group(prev.name) != g && (next == null || !text.substring(prev.end, next.start).contains("\n"))) {
+			if(prev != null && group(prev.name) != g && (next == null || text.substring(prev.end, next.start).isBlank() && !startsLine(text, prev.end))) {
 				prefix += "\n";
 			}
 			if(next != null && group(next.name) != g) {
 				suffix = "\n";
 			}
-			return new Edit(offset, 0, prefix + line + suffix);
+			return insert(text, offset, prefix + line + suffix);
 		}
 		if(lastStatic != null) {
-			return new Edit(lastStatic.end, 0, "\n" + line);
+			return insert(text, lastStatic.end, "\n" + line);
 		}
-		Matcher pk = PACKAGE.matcher(text);
-		if(pk.find()) {
+		Matcher pk = findPackage(text, CodeMask.flags(text));
+		if(pk != null) {
 			int offset = pk.end();
-			String before = text.substring(0, offset).endsWith("\n") ? "" : "\n";
-			String after = text.startsWith("\n", offset) || offset >= text.length() ? "" : "\n";
-			return new Edit(offset, 0, before + "\n" + line + after);
+			String before = endsLine(text.substring(0, offset)) ? "" : "\n";
+			String after = startsLine(text, offset) || offset >= text.length() ? "" : "\n";
+			return insert(text, offset, before + "\n" + line + after);
 		}
-		return new Edit(0, 0, line + "\n");
+		return insert(text, 0, line + "\n");
+	}
+
+	// The text change that adds "import static member;", or null if it is already imported. Static imports go first.
+	public static Edit addStaticImport(String text, String member) {
+		List<Item> statics = new ArrayList<Item>();
+		Item firstRegular = null;
+		for(Item item : items(text)) {
+			if(item.statics) {
+				statics.add(item);
+			} else if(firstRegular == null) {
+				firstRegular = item;
+			}
+		}
+		String wildcard = member.substring(0, member.lastIndexOf('.')) + ".*";
+		for(Item item : statics) {
+			if(item.name.equals(member) || item.name.equals(wildcard)) {
+				return null;
+			}
+		}
+		String line = "import static " + member + ";\n";
+		if(!statics.isEmpty()) {
+			for(Item item : statics) {
+				if(item.name.compareTo(member) > 0) {
+					return insert(text, item.start, line);
+				}
+			}
+			int end = statics.get(statics.size() - 1).end;
+			return insert(text, end, (endsLine(text.substring(0, end)) ? "" : "\n") + line);
+		}
+		if(firstRegular != null) {
+			return insert(text, firstRegular.start, line + "\n");
+		}
+		Matcher pk = findPackage(text, CodeMask.flags(text));
+		if(pk != null) {
+			int offset = pk.end();
+			String before = endsLine(text.substring(0, offset)) ? "" : "\n";
+			String after = startsLine(text, offset) || offset >= text.length() ? "" : "\n";
+			return insert(text, offset, before + "\n" + line + after);
+		}
+		return insert(text, 0, line + "\n");
 	}
 
 	public static String apply(String text, Edit edit) {
@@ -164,20 +237,22 @@ public class ImportEditor {
 			block.append("import ").append(name).append(";\n");
 			previous = g;
 		}
+		String nl = LineEndings.of(text);
 		List<Item> existing = items(text);
 		if(existing.isEmpty()) {
 			if(block.length() == 0) {
 				return text;
 			}
-			Matcher pk = PACKAGE.matcher(text);
-			if(pk.find()) {
+			String added = block.toString().replace("\n", nl);
+			Matcher pk = findPackage(text, CodeMask.flags(text));
+			if(pk != null) {
 				String before = text.substring(0, pk.end());
-				return before + (before.endsWith("\n") ? "" : "\n") + "\n" + block + (text.startsWith("\n", pk.end()) ? "" : "\n") + text.substring(pk.end());
+				return before + (endsLine(before) ? "" : nl) + nl + added + (startsLine(text, pk.end()) ? "" : nl) + text.substring(pk.end());
 			}
-			return block + "\n" + text;
+			return added + nl + text;
 		}
 		int start = existing.get(0).start;
 		int end = existing.get(existing.size() - 1).end;
-		return text.substring(0, start) + block + text.substring(end);
+		return text.substring(0, start) + block.toString().replace("\n", nl) + text.substring(end);
 	}
 }

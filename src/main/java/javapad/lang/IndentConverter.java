@@ -1,5 +1,8 @@
 package javapad.lang;
 
+import java.util.ArrayList;
+import java.util.List;
+
 // Converts the leading whitespace of lines between tabs and spaces, with a tab as 4 columns. Text after the indentation is left alone.
 public class IndentConverter {
 	static final int TAB = 4;
@@ -14,15 +17,12 @@ public class IndentConverter {
 
 	// Converts lines from..to (0-based, inclusive).
 	static String convert(String text, int from, int to, boolean tabs) {
-		String[] lines = text.split("\n", -1);
-		StringBuilder sb = new StringBuilder();
-		for(int i = 0; i < lines.length; i++) {
-			if(i > 0) {
-				sb.append('\n');
-			}
-			sb.append(i >= from && i <= to ? line(lines[i], tabs) : lines[i]);
+		List<String> ends = new ArrayList<String>();
+		List<String> lines = LineEndings.split(text, ends);
+		for(int i = Math.max(0, from); i < lines.size() && i <= to; i++) {
+			lines.set(i, line(lines.get(i), tabs));
 		}
-		return sb.toString();
+		return LineEndings.join(lines, ends);
 	}
 
 	static String line(String line, boolean tabs) {
@@ -33,7 +33,6 @@ public class IndentConverter {
 			i++;
 		}
 		String rest = line.substring(i);
-		// a carriage return before the newline stays in the text after the indentation
 		StringBuilder sb = new StringBuilder();
 		if(tabs) {
 			for(int k = 0; k < width / TAB; k++) {
