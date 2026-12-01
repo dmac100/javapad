@@ -43,6 +43,8 @@ public class GitMenu {
 		stashes.addListener(SWT.Show, e -> fillStashes(stashes));
 		needRepo.add(stashes.getParentItem());
 		needRepo.add(entry(menu, "Git", "Commit...", () -> w.git.commit()));
+		// for the file in the active editor, so it is in the command dialog but not in this menu
+		commands.add("Git > Blame", () -> w.git.toggleBlame(w.editors.active()));
 		new MenuItem(menu, SWT.SEPARATOR);
 		needRepo.add(entry(menu, "Git", "Push to Origin", () -> w.git.pushOrigin()));
 		needRepo.add(entry(menu, "Git", "Fetch from Origin", () -> w.git.fetchOrigin()));

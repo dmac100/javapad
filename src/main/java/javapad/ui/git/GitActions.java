@@ -4,14 +4,17 @@ import javapad.ui.MainWindow;
 import javapad.ui.chat.Prompt;
 import javapad.ui.dialog.ChoiceDialog;
 import javapad.ui.dialog.ConfirmDialog;
+import javapad.ui.editor.CodeEditor;
 import javapad.ui.editor.EditorTab;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import javapad.git.Blame;
 import javapad.git.Commit;
 import javapad.git.FileChange;
 import javapad.git.GitRepo;
@@ -156,12 +159,81 @@ public class GitActions {
 		GitStatus s = status;
 		String path = r == null || s == null ? null : r.relative(tab.file);
 		if(path == null || path.isEmpty() || s.untracked(path)) {
+			tab.editor.hideBlame();
 			tab.editor.setBaseline(null);
 			return;
 		}
+		// a commit, checkout or the like may have moved lines to other commits
+		tab.editor.reloadBlame();
 		background(() -> {
 			String head = r.show("HEAD", path);
 			return () -> tab.editor.setBaseline(head);
+		});
+	}
+
+	// ---- blame
+
+	// Shows or hides who last changed each line, in the margin of the editor.
+	public void toggleBlame(EditorTab tab) {
+		if(tab == null) {
+			return;
+		}
+		if(tab.editor.blameShown()) {
+			tab.editor.hideBlame();
+			return;
+		}
+		if(!ready() || pathOf(tab.file) == null) {
+			return;
+		}
+		tab.editor.showBlame(new CodeEditor.BlameSource() {
+			// whether git has answered once, so that only the first failure is reported
+			private boolean loaded;
+
+			public void load(String text, Consumer<Blame> done) {
+				GitRepo r = repo;
+				// the tab may have followed its file to a new name since the view was opened
+				String path = pathOf(tab.file);
+				if(r == null || path == null) {
+					return;
+				}
+				background(() -> {
+					GitResult result = r.blame(path, text);
+					Blame blame = result.ok() ? Blame.parse(result.out) : null;
+					return () -> {
+						if(r != repo || tab.editor.getControl().isDisposed()) {
+							return;
+						}
+						if(blame != null) {
+							loaded = true;
+							done.accept(blame);
+						} else if(!loaded && tab.editor.blameShown()) {
+							tab.editor.hideBlame();
+							w.error("Blame failed:\n\n" + result.message());
+						}
+					};
+				});
+			}
+
+			public void details(Blame.Origin origin, Consumer<Commit> done) {
+				GitRepo r = repo;
+				if(r != null) {
+					background(() -> {
+						Commit c = r.commit(origin.hash);
+						return () -> done.accept(c);
+					});
+				}
+			}
+
+			public void showCommit(Blame.Origin origin) {
+				CommitWindow.open(w, origin.hash, origin.path);
+			}
+
+			public void showInHistory(Blame.Origin origin) {
+				String path = pathOf(tab.file);
+				if(path != null) {
+					w.history.showCommit(path, origin.hash);
+				}
+			}
 		});
 	}
 

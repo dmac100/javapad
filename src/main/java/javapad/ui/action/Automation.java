@@ -9,6 +9,10 @@ import javapad.ui.editor.Location;
 import java.io.File;
 import javapad.lang.Outline;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 
@@ -28,6 +32,9 @@ public class Automation {
 	static final String COMMAND_RUN = "javapad.commandrun";
 	// text of the open file to select before an action; a "|" in it puts the cursor there instead
 	static final String PICK = "javapad.pick";
+	// with action=blame: the line whose blame block the mouse rests on, and the popup link to follow then
+	static final String HOVER = "javapad.hover";
+	static final String LINK = "javapad.link";
 
 	private final MainWindow window;
 	private final Display display;
@@ -74,6 +81,9 @@ public class Automation {
 				editorAction(action);
 				finish.run();
 			});
+		} else if(action.equals("blame")) {
+			// once the repository has been found
+			display.timerExec(2000, () -> blame(finish));
 		} else if(action.equals("crash")) {
 			display.timerExec(1000, () -> {
 				// the dialog runs its own event loop, so the shot is arranged first
@@ -129,6 +139,50 @@ public class Automation {
 		} else {
 			window.git.compareWithHead(tab.file);
 		}
+	}
+
+	// Shows the blame view of the open file, and with javapad.hover the popup of a line, as for a real mouse.
+	void blame(Runnable finish) {
+		EditorTab tab = window.editors.active();
+		if(tab == null) {
+			finish.run();
+			return;
+		}
+		window.git.toggleBlame(tab);
+		int line = Integer.getInteger(HOVER, 0);
+		if(line <= 0) {
+			finish.run();
+			return;
+		}
+		display.timerExec(1500, () -> {
+			window.getShell().forceActive();
+			StyledText text = tab.editor.getControl();
+			Event move = new Event();
+			move.x = text.getLeftMargin() + 8;
+			move.y = text.getLinePixel(line - 1) + text.getLineHeight() / 2;
+			text.notifyListeners(SWT.MouseMove, move);
+			display.timerExec(1500, () -> {
+				String link = System.getProperty(LINK, "");
+				if(!link.isEmpty() && !follow(window.getShell().getShells(), link)) {
+					System.err.println("No link " + link + " in a popup");
+				}
+				finish.run();
+			});
+		});
+	}
+
+	// selects the link with the text, wherever it is in the controls
+	static boolean follow(Control[] controls, String name) {
+		for(Control c : controls) {
+			if(c instanceof Link && ((Link)c).getText().contains(">" + name + "<")) {
+				c.notifyListeners(SWT.Selection, new Event());
+				return true;
+			}
+			if(c instanceof Composite && follow(((Composite)c).getChildren(), name)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	void pick(EditorTab tab, String pick) {

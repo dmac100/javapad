@@ -58,6 +58,10 @@ public class HistoryPane {
 	private List<GraphLayout.Row> rows = new ArrayList<GraphLayout.Row>();
 	private List<ChangedFile> files = new ArrayList<ChangedFile>();
 	private String path;
+	// how many commits to read, more than usual when an older one has to be shown
+	private int limit = LIMIT;
+	// the commit to select when the log has been read
+	private String reveal;
 	private int logGeneration;
 	private int filesGeneration;
 	private int diffGeneration;
@@ -187,8 +191,29 @@ public class HistoryPane {
 	// Shows the history of one file or folder; null for the whole repository.
 	public void showPath(String path) {
 		this.path = path;
+		limit = LIMIT;
+		reveal = null;
 		w.showBottomTab("history");
 		refresh();
+	}
+
+	// Shows the history of a file with one of its commits selected.
+	public void showCommit(String path, String hash) {
+		GitRepo repo = w.git.repo();
+		if(repo == null) {
+			return;
+		}
+		showPath(path);
+		w.git.background(() -> {
+			int newer = repo.commitsSince(hash, path);
+			return () -> {
+				if(repo == w.git.repo() && path.equals(this.path)) {
+					limit = Math.max(LIMIT, newer + LIMIT / 2);
+					reveal = hash;
+					refresh();
+				}
+			};
+		});
 	}
 
 	public void refresh() {
@@ -213,12 +238,15 @@ public class HistoryPane {
 		Commit before = selectedCommit();
 		String keep = before == null ? null : before.hash;
 		int mine = ++logGeneration;
+		int count = limit;
 		w.git.background(() -> {
-			List<Commit> list = repo.log(shownPath, LIMIT, shownPath == null && everything);
+			List<Commit> list = repo.log(shownPath, count, shownPath == null && everything);
 			return () -> {
 				if(mine == logGeneration && repo == w.git.repo()) {
 					setCommits(shownPath == null ? list : linear(list));
-					select(keep);
+					String wanted = reveal;
+					reveal = null;
+					select(wanted != null ? wanted : keep);
 				}
 			};
 		});
@@ -339,6 +367,14 @@ public class HistoryPane {
 
 	// the commit's details, then the diff if there is one
 	void showDetails(Commit c, String diff) {
+		String head = describe(c);
+		detailLines = head.split("\n", -1).length - 1;
+		DiffView.show(details, head + diff, theme, detailLines);
+		details.setTopIndex(0);
+	}
+
+	// the commit's hash, people, dates and message
+	static String describe(Commit c) {
 		StringBuilder sb = new StringBuilder();
 		sb.append("Commit:    ").append(c.hash).append('\n');
 		sb.append("Author:    ").append(c.authorName).append(" <").append(c.authorEmail).append(">  ").append(Commit.shortDate(c.authorDate)).append('\n');
@@ -362,10 +398,7 @@ public class HistoryPane {
 			sb.append('\n').append(c.body).append('\n');
 		}
 		sb.append('\n');
-		detailLines = sb.toString().split("\n", -1).length - 1;
-		sb.append(diff);
-		DiffView.show(details, sb.toString(), theme, detailLines);
-		details.setTopIndex(0);
+		return sb.toString();
 	}
 
 	// ---- drawing

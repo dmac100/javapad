@@ -125,6 +125,41 @@ public class GitRepo {
 		return list;
 	}
 
+	// One commit, or null if there is no such revision.
+	public Commit commit(String rev) {
+		GitResult r = git("log", "-n", "1", "--decorate=full", LOG_FORMAT, rev, "--");
+		List<Commit> list = r.ok() ? parseLog(r.out) : new ArrayList<Commit>();
+		return list.isEmpty() ? null : list.get(0);
+	}
+
+	// How many commits to the path (null: anywhere) have been made on the current branch since a commit.
+	public int commitsSince(String hash, String path) {
+		List<String> args = new ArrayList<String>(Arrays.asList("rev-list", "--count", hash + "..HEAD"));
+		if(path != null) {
+			args.add("--");
+			args.add(path);
+		}
+		GitResult r = git(args.toArray(new String[0]));
+		return r.ok() ? Integer.parseInt(r.out.trim()) : 0;
+	}
+
+	// "git blame" of a tracked file as if it had the given contents (those of an editor, with its unsaved changes).
+	public GitResult blame(String path, String contents) {
+		File copy = null;
+		try {
+			copy = File.createTempFile("javapad-blame", null);
+			Files.write(copy.toPath(), contents.getBytes(StandardCharsets.UTF_8));
+			return git("blame", "--porcelain", "--contents", copy.getAbsolutePath(), "--", path);
+		} catch(IOException e) {
+			e.printStackTrace();
+			return new GitResult(1, "", "Cannot write a temporary file: " + e.getMessage());
+		} finally {
+			if(copy != null) {
+				copy.delete();
+			}
+		}
+	}
+
 	// The files a commit changed (against its first parent).
 	public List<ChangedFile> changedFiles(String hash) {
 		GitResult r = git("show", "--first-parent", "--name-status", "--format=", "-M", "-z", hash);

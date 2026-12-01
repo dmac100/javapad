@@ -36,6 +36,10 @@ public class EditorMenu {
 		items.add(contextItem(menu, "Compare with HEAD", () -> w.git.compareWithHead(tab.file)));
 		items.add(contextItem(menu, "Compare with Previous Revision", () -> w.git.compareWithPrevious(tab.file)));
 		items.add(contextItem(menu, "Show in History", () -> w.git.showInHistory(tab.file)));
+		MenuItem blame = new MenuItem(menu, SWT.CHECK);
+		blame.setText("Blame");
+		blame.addListener(SWT.Selection, e -> w.git.toggleBlame(tab));
+		items.add(blame);
 		new MenuItem(menu, SWT.SEPARATOR);
 		items.add(contextItem(menu, "Add to Index", () -> w.git.addToIndex(tab.file)));
 		items.add(contextItem(menu, "Commit...", () -> w.git.commit(w.git.pathOf(tab.file))));
@@ -55,6 +59,7 @@ public class EditorMenu {
 				item.setEnabled(on);
 			}
 			assume.setSelection(on && w.git.assumedUnchanged(tab.file));
+			blame.setSelection(tab.editor.blameShown());
 		});
 	}
 

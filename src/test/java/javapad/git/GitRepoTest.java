@@ -52,6 +52,25 @@ public class GitRepoTest {
 	}
 
 	@Test
+	public void blameFollowsTheGivenContents() throws Exception {
+		commit("a.txt", "one\ntwo\n", "first");
+		commit("a.txt", "one\nTWO\n", "second\n\nwith a body");
+		GitResult r = repo.blame("a.txt", "new\none\nTWO\n");
+		assertTrue(r.message(), r.ok());
+		Blame b = Blame.parse(r.out);
+		assertEquals(3, b.size());
+		assertNull(b.line(0));
+		assertEquals("first", b.line(1).summary);
+		assertEquals("second", b.line(2).summary);
+		assertEquals("Tester", b.line(2).author);
+		assertEquals("with a body", repo.commit(b.line(2).hash).body);
+		assertEquals(1, repo.commitsSince(b.line(1).hash, "a.txt"));
+		assertNull(repo.commit("nosuchrevision"));
+		assertEquals("one\nTWO\n", read("a.txt"));
+		assertFalse(repo.blame("missing.txt", "").ok());
+	}
+
+	@Test
 	public void statusShowsUntrackedStagedAndModified() throws Exception {
 		commit("a.txt", "one\n", "first");
 		write("a.txt", "two\n");

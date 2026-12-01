@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import javax.lang.model.SourceVersion;
+import javapad.git.Blame;
+import javapad.git.Commit;
 import javapad.git.LineDiff;
 import javapad.lang.CompletionEngine;
 import javapad.lang.ImportEditor;
@@ -80,6 +82,8 @@ public class CodeEditor {
 	private CompletionPopup popup;
 	private int completionGeneration;
 	private final boolean java;
+	// the blame view, null while it is not shown
+	private BlameColumn blame;
 	// the selections that Alt+Shift+Up grew from, so Alt+Shift+Down can go back through them
 	private final List<Point> grownFrom = new ArrayList<Point>();
 	private Point grownTo;
@@ -91,6 +95,18 @@ public class CodeEditor {
 
 	public interface TooltipFinder {
 		void find(String text, int offset, int length, Consumer<String> done);
+	}
+
+	// What the blame view needs from git; the callbacks run on the UI thread.
+	public interface BlameSource {
+		// blames the file as if it had this text
+		void load(String text, Consumer<Blame> done);
+
+		void details(Blame.Origin origin, Consumer<Commit> done);
+
+		void showCommit(Blame.Origin origin);
+
+		void showInHistory(Blame.Origin origin);
 	}
 
 	public interface Navigation {
@@ -137,6 +153,9 @@ public class CodeEditor {
 		ruler.getControl().setLayoutData(rulerData);
 		text.addListener(SWT.Paint, e -> {
 			paintWhitespace(e.gc);
+			if(blame != null) {
+				blame.paint(e.gc);
+			}
 			paintChanges(e.gc);
 			paintMarks(e.gc);
 			renaming.paint(e.gc);
@@ -170,7 +189,12 @@ public class CodeEditor {
 		text.addListener(SWT.MouseDown, e -> controlClick(e));
 		text.addListener(SWT.MouseDown, e -> popup.close());
 		text.addListener(SWT.Dispose, e -> popup.dispose());
-		text.addListener(SWT.MouseMove, e -> updateTip(e.x, e.y));
+		text.addListener(SWT.MouseMove, e -> mouseMoved(e.x, e.y));
+		text.addListener(SWT.MouseExit, e -> {
+			if(blame != null) {
+				blame.exit();
+			}
+		});
 		LineScroll.install(text);
 	}
 
@@ -232,6 +256,61 @@ public class CodeEditor {
 		}
 		occurrences = list;
 		text.redraw();
+	}
+
+	public void showBlame(BlameSource source) {
+		hideBlame();
+		blame = new BlameColumn(text, theme, source);
+		blame.reload();
+	}
+
+	public void hideBlame() {
+		if(blame != null) {
+			blame.close();
+			blame = null;
+			text.redraw();
+		}
+	}
+
+	public boolean blameShown() {
+		return blame != null;
+	}
+
+	// asks git again, after the history may have changed
+	public void reloadBlame() {
+		if(blame != null) {
+			blame.reload();
+		}
+	}
+
+	void mouseMoved(int x, int y) {
+		// the left margin of a line with a problem still tells about the problem
+		boolean mark = x < text.getLeftMargin() && !problems.isEmpty() && problemTip(x, y) != null;
+		if(blame != null && !mark && blame.hover(x, y)) {
+			tooltipRequest++;
+			tooltipStart = -1;
+			if(shownTip != null) {
+				shownTip = null;
+				text.setToolTipText(null);
+			}
+			return;
+		}
+		if(blame != null && mark) {
+			blame.exit();
+		}
+		updateTip(x, y);
+	}
+
+	// how many line breaks there are in a piece of text
+	static int lineBreaks(String s) {
+		int count = 0;
+		for(int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if(c == '\n' || (c == '\r' && (i + 1 >= s.length() || s.charAt(i + 1) != '\n'))) {
+				count++;
+			}
+		}
+		return count;
 	}
 
 	public StyledText getControl() {
@@ -743,6 +822,9 @@ public class CodeEditor {
 		}
 		updateBullets();
 		ruler.redraw();
+		if(blame != null) {
+			blame.edited(firstLine, lineBreaks(e.replacedText), lineBreaks(text.getTextRange(e.start, e.length)));
+		}
 		if(baseline != null) {
 			updateChangedLines();
 		}
