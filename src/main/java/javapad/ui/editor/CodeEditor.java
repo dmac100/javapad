@@ -8,13 +8,16 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import javax.lang.model.SourceVersion;
 import javapad.git.LineDiff;
 import javapad.lang.CompletionEngine;
 import javapad.lang.ImportEditor;
 import javapad.lang.IndentConverter;
 import javapad.lang.JavaFormatter;
 import javapad.lang.LineEndings;
+import javapad.lang.Navigator;
 import javapad.lang.Proposal;
+import javapad.lang.Renamer;
 import javapad.lang.SelectionRanges;
 import javapad.lang.SourceChange;
 import javapad.model.Problem;
@@ -68,6 +71,12 @@ public class CodeEditor {
 	// the places that use the selected identifier, as {start, end} offsets
 	private List<int[]> occurrences = new ArrayList<int[]>();
 	private int occurrenceRequest;
+	// the inline rename, which keeps its own state
+	private final Renaming renaming = new Renaming();
+	private TooltipFinder tooltipFinder;
+	private int tooltipRequest;
+	private int tooltipStart = -1;
+	private int tooltipEnd = -1;
 	private CompletionPopup popup;
 	private int completionGeneration;
 	private final boolean java;
@@ -80,10 +89,18 @@ public class CodeEditor {
 		void find(String text, int offset, int length, Consumer<List<int[]>> done);
 	}
 
+	public interface TooltipFinder {
+		void find(String text, int offset, int length, Consumer<String> done);
+	}
+
 	public interface Navigation {
 		void declaration(int offset);
 
 		void implementation(int offset);
+
+		void back();
+
+		void forward();
 	}
 
 	public interface Assist {
@@ -122,6 +139,7 @@ public class CodeEditor {
 			paintWhitespace(e.gc);
 			paintChanges(e.gc);
 			paintMarks(e.gc);
+			renaming.paint(e.gc);
 		});
 		lineStates.add(JavaLexer.STATE_NORMAL);
 		makeBullets();
@@ -145,7 +163,10 @@ public class CodeEditor {
 			popup.refresh();
 		});
 		text.addListener(SWT.Selection, e -> selectionChanged());
-		text.addListener(SWT.FocusOut, e -> popup.close());
+		text.addListener(SWT.FocusOut, e -> {
+			popup.close();
+			renaming.focusedOut();
+		});
 		text.addListener(SWT.MouseDown, e -> controlClick(e));
 		text.addListener(SWT.MouseDown, e -> popup.close());
 		text.addListener(SWT.Dispose, e -> popup.dispose());
@@ -157,8 +178,16 @@ public class CodeEditor {
 		this.occurrenceFinder = finder;
 	}
 
+	public void setTooltipFinder(TooltipFinder finder) {
+		this.tooltipFinder = finder;
+	}
+
 	// When a whole identifier is selected, shows where else the same thing is used.
 	void selectionChanged() {
+		if(renaming.active()) {
+			setOccurrences(new ArrayList<int[]>());
+			return;
+		}
 		if(occurrenceFinder == null) {
 			return;
 		}
@@ -233,6 +262,7 @@ public class CodeEditor {
 	}
 
 	public void setContent(String content) {
+		renaming.discard();
 		replaying = true;
 		text.setText(content);
 		replaying = false;
@@ -549,11 +579,66 @@ public class CodeEditor {
 	}
 
 	void updateTip(int x, int y) {
-		String tip = problems.isEmpty() ? null : problemTip(x, y);
-		if(tip == null ? shownTip != null : !tip.equals(shownTip)) {
-			shownTip = tip;
-			text.setToolTipText(tip);
+		String problemTip = problems.isEmpty() ? null : problemTip(x, y);
+		if(problemTip != null) {
+			tooltipRequest++;
+			tooltipStart = -1;
+			if(!problemTip.equals(shownTip)) {
+				shownTip = problemTip;
+				text.setToolTipText(problemTip);
+			}
+			return;
 		}
+		if(tooltipFinder == null) {
+			tooltipRequest++;
+			tooltipStart = -1;
+			if(shownTip != null) {
+				shownTip = null;
+				text.setToolTipText(null);
+			}
+			return;
+		}
+		int offset = -1;
+		try {
+			offset = text.getOffsetAtPoint(new Point(x, y));
+		} catch(Exception ex) {
+			offset = -1;
+		}
+		int[] word = offset >= 0 ? Renamer.wordAt(text.getText(), offset) : null;
+		if(word == null) {
+			tooltipRequest++;
+			tooltipStart = -1;
+			if(shownTip != null) {
+				shownTip = null;
+				text.setToolTipText(null);
+			}
+			return;
+		}
+		tooltipStart = word[0];
+		tooltipEnd = word[1];
+		final int request = ++tooltipRequest;
+		final int start = word[0];
+		final int length = word[1] - word[0];
+		final String content = text.getText();
+		text.getDisplay().timerExec(300, () -> {
+			if(text.isDisposed() || request != tooltipRequest) {
+				return;
+			}
+			tooltipFinder.find(content, start, length, tip -> {
+				if(text.isDisposed() || request != tooltipRequest) {
+					return;
+				}
+				if(tip == null || tip.isEmpty()) {
+					if(shownTip != null) {
+						shownTip = null;
+						text.setToolTipText(null);
+					}
+				} else if(!tip.equals(shownTip)) {
+					shownTip = tip;
+					text.setToolTipText(tip);
+				}
+			});
+		});
 	}
 
 	void styleLine(LineStyleEvent e) {
@@ -667,6 +752,15 @@ public class CodeEditor {
 			updateChangedLines();
 		}
 		if(!replaying) {
+			if(renaming.active()) {
+				if(renaming.changed(e)) {
+					if(modifyHook != null && !renaming.applying()) {
+						modifyHook.run();
+					}
+					return;
+				}
+				renaming.finishBefore(e);
+			}
 			record(e);
 			autoTrigger(e);
 		}
@@ -700,6 +794,9 @@ public class CodeEditor {
 	}
 
 	void record(ExtendedModifyEvent e) {
+		if(renaming.active()) {
+			return;
+		}
 		Edit edit = new Edit();
 		edit.start = e.start;
 		edit.oldText = e.replacedText;
@@ -713,6 +810,34 @@ public class CodeEditor {
 				return;
 			}
 		}
+		undo.add(edit);
+	}
+
+	// Records one undo step from one text to another, without touching the editor.
+	void recordUndo(String oldText, String newText) {
+		if(oldText.equals(newText)) {
+			return;
+		}
+		int prefix = 0;
+		int limit = Math.min(oldText.length(), newText.length());
+		while(prefix < limit && oldText.charAt(prefix) == newText.charAt(prefix)) {
+			prefix++;
+		}
+		int suffix = 0;
+		while(suffix < limit - prefix && oldText.charAt(oldText.length() - 1 - suffix) == newText.charAt(newText.length() - 1 - suffix)) {
+			suffix++;
+		}
+		while(prefix > 0 && (splitsBreak(oldText, prefix) || splitsBreak(newText, prefix))) {
+			prefix--;
+		}
+		while(suffix > 0 && (splitsBreak(oldText, oldText.length() - suffix) || splitsBreak(newText, newText.length() - suffix))) {
+			suffix--;
+		}
+		Edit edit = new Edit();
+		edit.start = prefix;
+		edit.oldText = oldText.substring(prefix, oldText.length() - suffix);
+		edit.newText = newText.substring(prefix, newText.length() - suffix);
+		redo.clear();
 		undo.add(edit);
 	}
 
@@ -747,6 +872,21 @@ public class CodeEditor {
 
 	public boolean isReadOnly() {
 		return !text.getEditable();
+	}
+
+	// Renames the identifier [start, end) and its other uses as they are typed in the editor, leaving the cursor and
+	// selection where they are. An outline marks the linked identifiers; Enter keeps the change as one undo step, and
+	// Esc puts the old name back.
+	public void beginRename(int start, int end, List<int[]> uses) {
+		if(isReadOnly() || text.isDisposed()) {
+			return;
+		}
+		renaming.begin(start, end, uses);
+		text.setFocus();
+	}
+
+	static boolean canUseName(String name) {
+		return SourceVersion.isIdentifier(name) && !SourceVersion.isKeyword(name);
 	}
 
 	// Shows the result of a refactoring, as one undo step, with its new name selected.
@@ -950,6 +1090,23 @@ public class CodeEditor {
 	void keyPressed(VerifyEvent e) {
 		boolean ctrl = (e.stateMask & SWT.MOD1) != 0;
 		boolean shift = (e.stateMask & SWT.SHIFT) != 0;
+		if(renaming.handleKey(e)) {
+			return;
+		}
+		if((e.stateMask & SWT.ALT) != 0 && e.keyCode == SWT.ARROW_LEFT) {
+			e.doit = false;
+			if(navigation != null) {
+				navigation.back();
+			}
+			return;
+		}
+		if((e.stateMask & SWT.ALT) != 0 && e.keyCode == SWT.ARROW_RIGHT) {
+			e.doit = false;
+			if(navigation != null) {
+				navigation.forward();
+			}
+			return;
+		}
 		if(isReadOnly() && editingKey(e, ctrl, shift)) {
 			e.doit = false;
 			return;
@@ -1071,6 +1228,271 @@ public class CodeEditor {
 				String indent = Indenter.dedentOnce(before);
 				text.replaceTextRange(lineStart, caret - lineStart, indent + "}");
 				text.setCaretOffset(lineStart + indent.length() + 1);
+			}
+		}
+	}
+	// The inline rename: the identifier is edited in the text itself, every other use follows what is typed, and an
+	// outline marks the linked identifiers. It keeps its own state, apart from the editor's.
+	private final class Renaming {
+		private boolean active;
+		private boolean applying;
+		private String original;
+		private Point before;
+		private List<int[]> ranges = new ArrayList<int[]>();
+		private int primary;
+
+		void begin(int start, int end, List<int[]> uses) {
+			if(active && !commit()) {
+				cancel();
+			}
+			String content = text.getText();
+			if(start < 0 || end > content.length() || end <= start) {
+				return;
+			}
+			List<int[]> found = new ArrayList<int[]>();
+			for(int[] range : uses) {
+				if(range != null && range[0] >= 0 && range[1] <= content.length() && range[0] < range[1]) {
+					found.add(new int[] {range[0], range[1]});
+				}
+			}
+			boolean includes = false;
+			for(int[] range : found) {
+				includes |= range[0] == start && range[1] == end;
+			}
+			if(!includes) {
+				found.add(new int[] {start, end});
+			}
+			found.sort((a, b) -> Integer.compare(a[0], b[0]));
+			ranges = new ArrayList<int[]>();
+			for(int[] range : found) {
+				int[] last = ranges.isEmpty() ? null : ranges.get(ranges.size() - 1);
+				if(last == null || last[0] != range[0] || last[1] != range[1]) {
+					ranges.add(range);
+				}
+			}
+			primary = 0;
+			for(int i = 0; i < ranges.size(); i++) {
+				if(ranges.get(i)[0] == start && ranges.get(i)[1] == end) {
+					primary = i;
+					break;
+				}
+			}
+			original = content;
+			before = text.getSelection();
+			applying = false;
+			active = true;
+			occurrences = new ArrayList<int[]>();
+			text.redraw();
+		}
+
+		boolean active() {
+			return active;
+		}
+
+		boolean applying() {
+			return applying;
+		}
+
+		boolean changed(ExtendedModifyEvent e) {
+			if(!active) {
+				return false;
+			}
+			if(applying) {
+				return true;
+			}
+			int[] p = ranges.get(primary);
+			int replacedEnd = e.start + e.replacedText.length();
+			if(e.start < p[0] || replacedEnd > p[1]) {
+				return false;
+			}
+			int delta = e.length - e.replacedText.length();
+			int oldEnd = p[1];
+			p[1] = p[1] + delta;
+			for(int i = 0; i < ranges.size(); i++) {
+				if(i == primary) {
+					continue;
+				}
+				int[] r = ranges.get(i);
+				if(r[0] >= oldEnd) {
+					r[0] += delta;
+					r[1] += delta;
+				}
+			}
+			String name = name();
+			if(canUseName(name)) {
+				mirror(name);
+			}
+			text.redraw();
+			return true;
+		}
+
+		private String name() {
+			int[] p = ranges.get(primary);
+			if(p[1] <= p[0] || p[1] > text.getCharCount()) {
+				return "";
+			}
+			return text.getText(p[0], p[1] - 1);
+		}
+
+		private void mirror(String name) {
+			Point selection = text.getSelection();
+			int shift = 0;
+			int caretShift = 0;
+			applying = true;
+			try {
+				for(int i = 0; i < ranges.size(); i++) {
+					int[] r = ranges.get(i);
+					if(i == primary) {
+						r[0] += shift;
+						r[1] += shift;
+						continue;
+					}
+					int from = r[0] + shift;
+					int length = r[1] - r[0];
+					text.replaceTextRange(from, length, name);
+					int delta = name.length() - length;
+					shift += delta;
+					if(from < selection.x + caretShift) {
+						caretShift += delta;
+					}
+					r[0] = from;
+					r[1] = from + name.length();
+				}
+			} finally {
+				applying = false;
+			}
+			if(caretShift != 0) {
+				int start = Math.min(Math.max(0, selection.x + caretShift), text.getCharCount());
+				int end = Math.min(Math.max(0, selection.y + caretShift), text.getCharCount());
+				text.setSelection(start, end);
+			}
+		}
+
+		boolean commit() {
+			if(!active) {
+				return true;
+			}
+			if(!canUseName(name())) {
+				return false;
+			}
+			String old = original;
+			String now = text.getText();
+			active = false;
+			applying = false;
+			original = null;
+			before = null;
+			ranges.clear();
+			recordUndo(old, now);
+			text.redraw();
+			selectionChanged();
+			return true;
+		}
+
+		void cancel() {
+			if(!active) {
+				return;
+			}
+			String old = original;
+			Point selection = before;
+			if(!text.getText().equals(old)) {
+				applying = true;
+				try {
+					replaceContentMinimal(old);
+				} finally {
+					applying = false;
+				}
+			}
+			active = false;
+			original = null;
+			before = null;
+			ranges.clear();
+			if(selection != null) {
+				int start = Math.min(selection.x, text.getCharCount());
+				int end = Math.min(selection.y, text.getCharCount());
+				text.setSelection(start, end);
+				text.showSelection();
+			}
+			text.redraw();
+			selectionChanged();
+		}
+
+		void discard() {
+			active = false;
+			applying = false;
+			original = null;
+			before = null;
+			ranges.clear();
+		}
+
+		void finishBefore(ExtendedModifyEvent e) {
+			if(!active) {
+				return;
+			}
+			String now = text.getText();
+			String beforeEdit = now.substring(0, e.start) + e.replacedText + now.substring(e.start + e.length);
+			String old = original;
+			active = false;
+			applying = false;
+			original = null;
+			before = null;
+			ranges.clear();
+			recordUndo(old, beforeEdit);
+			text.redraw();
+		}
+
+		void focusedOut() {
+			if(active && canUseName(name())) {
+				commit();
+			}
+		}
+
+		boolean handleKey(VerifyEvent e) {
+			if(!active) {
+				return false;
+			}
+			if(e.keyCode == SWT.ESC) {
+				e.doit = false;
+				cancel();
+				return true;
+			}
+			if(e.keyCode == SWT.CR || e.keyCode == SWT.LF || e.character == '\r' || e.character == '\n') {
+				e.doit = false;
+				if(!commit()) {
+					text.getDisplay().beep();
+				}
+				return true;
+			}
+			if((e.stateMask & (SWT.MOD1 | SWT.ALT)) != 0 && !commit()) {
+				cancel();
+			}
+			return false;
+		}
+
+		void paint(GC gc) {
+			if(!active) {
+				return;
+			}
+			int height = text.getClientArea().height;
+			for(int i = 0; i < ranges.size(); i++) {
+				int[] r = ranges.get(i);
+				if(r[0] < 0 || r[1] > text.getCharCount() || r[0] >= r[1]) {
+					continue;
+				}
+				Point from = text.getLocationAtOffset(r[0]);
+				Point to = text.getLocationAtOffset(r[1]);
+				if(from.y < 0 || from.y > height) {
+					continue;
+				}
+				int lineHeight = text.getLineHeight(r[0]);
+				if(i == primary) {
+					gc.setForeground(theme.foreground);
+					gc.setAlpha(255);
+				} else {
+					gc.setForeground(theme.gutter);
+					gc.setAlpha(120);
+				}
+				gc.drawRectangle(from.x, from.y, Math.max(1, to.x - from.x - 1), Math.max(1, lineHeight - 1));
+				gc.setAlpha(255);
 			}
 		}
 	}

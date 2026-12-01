@@ -93,6 +93,7 @@ public class EditorMenu {
 		new MenuItem(menu, SWT.SEPARATOR);
 		javaItems.add(contextItem(menu, "Assign Selection to Local Variable\tShift+Ctrl+L", () -> w.refactorActions.assignToLocal(tab)));
 		javaItems.add(contextItem(menu, "Add Static Import\tCtrl+Alt+M", () -> w.refactorActions.addStaticImport(tab)));
+		javaItems.add(contextItem(menu, "Rename\tShift+Alt+R", () -> w.refactorActions.rename(tab)));
 		new MenuItem(menu, SWT.SEPARATOR);
 		javaItems.add(contextItem(menu, "Run Test at Cursor\tCtrl+Alt+R", () -> w.run.runTestAtCursor()));
 		javaItems.add(contextItem(menu, "Go to Matching Bracket\tCtrl+Shift+P", () -> tab.editor.goToMatchingBracket()));

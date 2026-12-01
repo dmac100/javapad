@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import javapad.lang.ExceptionFixer;
 import javapad.lang.ImportEditor;
 import javapad.lang.ImportFixer;
 import javapad.lang.JavaAnalyzer;
@@ -169,12 +170,48 @@ public class ImportActions {
 		JavaAnalyzer analyzer = assist.analyzer();
 		assist.submit(() -> {
 			JavaAnalyzer.Result r = analyzer.analyze(tab.file, content);
-			return r == null ? new ArrayList<ImportFixer.Missing>() : ImportFixer.unresolved(r);
-		}, missing -> {
-			if(!ed.getContent().equals(content)) {
+			if(r == null) {
+				return null;
+			}
+			return new Object[] {r, ImportFixer.unresolved(r), ExceptionFixer.fixes(r, line)};
+		}, result -> {
+			if(result == null || !ed.getContent().equals(content)) {
 				return;
 			}
+			JavaAnalyzer.Result r = (JavaAnalyzer.Result)result[0];
+			@SuppressWarnings("unchecked")
+			List<ImportFixer.Missing> missing = (List<ImportFixer.Missing>)result[1];
+			@SuppressWarnings("unchecked")
+			List<ExceptionFixer.Fix> exFixes = (List<ExceptionFixer.Fix>)result[2];
 			boolean any = false;
+			if(!exFixes.isEmpty()) {
+				any = true;
+				ExceptionFixer.Fix fix;
+				if(exFixes.size() == 1) {
+					fix = exFixes.get(0);
+				} else {
+					List<String> labels = new ArrayList<String>();
+					for(ExceptionFixer.Fix f : exFixes) {
+						labels.add(f.label);
+					}
+					String pick = ChoiceDialog.choose(shell, "Quick fix", labels);
+					if(pick == null) {
+						return;
+					}
+					fix = null;
+					for(ExceptionFixer.Fix f : exFixes) {
+						if(f.label.equals(pick)) {
+							fix = f;
+							break;
+						}
+					}
+					if(fix == null) {
+						return;
+					}
+				}
+				ed.apply(fix.change);
+				return;
+			}
 			for(ImportFixer.Missing m : missing) {
 				if(m.line != line) {
 					continue;

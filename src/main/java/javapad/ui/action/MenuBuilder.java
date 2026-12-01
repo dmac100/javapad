@@ -183,11 +183,14 @@ public class MenuBuilder {
 		menuItem(source, "Quick Fix", SWT.MOD1 | '1', () -> w.withEditor(t -> w.importActions.quickFix(t)));
 		menuItem(source, "Assign Selection to Local Variable", SWT.SHIFT | SWT.CTRL | 'L', () -> w.withEditor(t -> w.refactorActions.assignToLocal(t)));
 		menuItem(source, "Add Static Import", SWT.MOD1 | SWT.ALT | 'M', () -> w.withEditor(t -> w.refactorActions.addStaticImport(t)));
+		menuItem(source, "Rename", SWT.ALT | SWT.SHIFT | 'R', () -> w.withEditor(t -> w.refactorActions.rename(t)));
 		Menu navigate = submenu(bar, "Navigate");
 		menuItem(navigate, "Show Current File in Sidebar", SWT.MOD1 | SWT.ALT | 'W', () -> w.showInSidebar());
 		menuItem(navigate, "Go to Method in File...", SWT.MOD1 | 'O', () -> w.goToMethod());
 		menuItem(navigate, "Open Declaration", SWT.F3, () -> w.withEditor(t -> w.navigation.openDeclaration(t, t.editor.getControl().getCaretOffset())));
 		menuItem(navigate, "Open Implementation", SWT.MOD1 | 'T', () -> w.withEditor(t -> w.navigation.openImplementation(t, t.editor.getControl().getCaretOffset())));
+		menuItem(navigate, "Back", SWT.ALT | SWT.ARROW_LEFT, () -> w.navigation.back());
+		menuItem(navigate, "Forward", SWT.ALT | SWT.ARROW_RIGHT, () -> w.navigation.forward());
 		menuItem(navigate, "Call Hierarchy", SWT.MOD1 | SWT.ALT | 'H', () -> w.withEditor(t -> w.navigation.callHierarchy(t, t.editor.getControl().getCaretOffset())));
 		menuItem(navigate, "Open Test", SWT.MOD1 | SWT.SHIFT | 'J', () -> w.withEditor(t -> w.navigation.openTest(t)));
 		gitMenu = new GitMenu(w, commands);

@@ -75,6 +75,22 @@ public class Navigator {
 		return e.getSimpleName().toString();
 	}
 
+	// A short description of the element at the offset: its type and declaration name.
+	public static String tooltip(JavaAnalyzer.Result r, int offset) {
+		Element e = elementAt(r, offset);
+		if(e == null) {
+			return null;
+		}
+		StringBuilder sb = new StringBuilder();
+		if(e instanceof VariableElement) {
+			sb.append(e.asType().toString()).append(" ").append(e.getSimpleName());
+		} else {
+			sb.append(describe(e, r));
+		}
+		String result = sb.toString().trim();
+		return result.isEmpty() ? null : result;
+	}
+
 	// Where the element is declared in source, or null when it comes from a library.
 	public static CodeModel.Place declaration(JavaAnalyzer.Result r, Element e) {
 		TreePath path;

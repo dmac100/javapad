@@ -282,6 +282,14 @@ public class EditorTabs implements TabDrag.Host {
 					public void implementation(int offset) {
 						navigation.openImplementation(tab, offset);
 					}
+
+					public void back() {
+						navigation.back();
+					}
+
+					public void forward() {
+						navigation.forward();
+					}
 				});
 			}
 			if(tabHook != null) {

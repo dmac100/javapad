@@ -8,6 +8,7 @@ import javapad.ui.editor.EditorTab;
 import javapad.ui.editor.Location;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,7 +26,9 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.widgets.Shell;
 
 // Open Declaration (F3), Open Implementation (Ctrl+T) and the other jumps. Analysis runs off the UI thread.
@@ -37,6 +40,10 @@ public class NavigationActions {
 	private final Supplier<EclipseProject> project;
 	private Consumer<Target> hierarchy;
 	private Consumer<LibrarySource.View> libraryOpener;
+	private final List<Location> backHistory = new ArrayList<Location>();
+	private final List<Location> forwardHistory = new ArrayList<Location>();
+	private Location currentLocation;
+	private boolean recording = true;
 
 	public static class Target {
 		public Element element;
@@ -86,6 +93,7 @@ public class NavigationActions {
 	}
 
 	public void callHierarchy(EditorTab tab, int offset) {
+		currentLocation = locationOf(tab, offset);
 		resolve(tab, offset, false, target -> {
 			if(target == null || !target.method || target.key == null) {
 				info("Call Hierarchy", "Put the cursor on a method or constructor.");
@@ -137,6 +145,9 @@ public class NavigationActions {
 			t.type = e instanceof TypeElement;
 			t.description = Navigator.describe(e, r);
 			t.declaration = Navigator.declaration(r, e);
+			if(t.declaration == null && e != null && e.getKind().isField()) {
+				t.declaration = fieldSource(project.get(), e);
+			}
 			if(t.declaration == null) {
 				t.library = LibrarySource.refOf(r, e);
 				t.isAbstract = e.getModifiers().contains(Modifier.ABSTRACT);
@@ -146,6 +157,7 @@ public class NavigationActions {
 	}
 
 	public void openDeclaration(EditorTab tab, int offset) {
+		currentLocation = locationOf(tab, offset);
 		resolve(tab, offset, false, target -> {
 			if(target == null) {
 				info("Open Declaration", "There is no declaration at the cursor.");
@@ -171,6 +183,7 @@ public class NavigationActions {
 	}
 
 	public void openImplementation(EditorTab tab, int offset) {
+		currentLocation = locationOf(tab, offset);
 		resolve(tab, offset, true, target -> {
 			if(target != null && target.key == null && target.library != null) {
 				// a field of a library
@@ -228,6 +241,124 @@ public class NavigationActions {
 		});
 	}
 
+
+	public void visit(Location target) {
+		if(!recording) {
+			return;
+		}
+		if(currentLocation != null && !currentLocation.equals(target)) {
+			backHistory.add(currentLocation);
+			forwardHistory.clear();
+		}
+		currentLocation = target;
+	}
+
+	public void back() {
+		if(backHistory.isEmpty()) {
+			return;
+		}
+		recording = false;
+		try {
+			if(currentLocation != null) {
+				forwardHistory.add(currentLocation);
+			}
+			Location target = backHistory.remove(backHistory.size() - 1);
+			currentLocation = target;
+			lineOpener.accept(target);
+		} finally {
+			recording = true;
+		}
+	}
+
+	public void forward() {
+		if(forwardHistory.isEmpty()) {
+			return;
+		}
+		recording = false;
+		try {
+			if(currentLocation != null) {
+				backHistory.add(currentLocation);
+			}
+			Location target = forwardHistory.remove(forwardHistory.size() - 1);
+			currentLocation = target;
+			lineOpener.accept(target);
+		} finally {
+			recording = true;
+		}
+	}
+
+
+	private static Location locationOf(EditorTab tab, int offset) {
+		StyledText text = tab.editor.getControl();
+		int line = text.getLineAtOffset(offset);
+		int column = offset - text.getOffsetAtLine(line);
+		return new Location(tab.file, line + 1, column + 1);
+	}
+
+	// A field declared in another project source file has no Trees path (javac only paths the file being analyzed), so
+	// find its declaration by scanning that source file.
+	private static CodeModel.Place fieldSource(EclipseProject project, Element e) {
+		if(project == null || !(e instanceof VariableElement) || !(e.getEnclosingElement() instanceof TypeElement)) {
+			return null;
+		}
+		TypeElement owner = (TypeElement)e.getEnclosingElement();
+		File src = project.sourceFor(owner.getQualifiedName().toString());
+		if(src == null || !src.exists()) {
+			return null;
+		}
+		String name = e.getSimpleName().toString();
+		try {
+			String[] lines = Files.readString(src.toPath()).split("\n", -1);
+			int bestLine = -1;
+			int bestPos = 0;
+			int bestScore = -1;
+			for(int i = 0; i < lines.length; i++) {
+				String line = lines[i];
+				int pos = indexOfWord(line, name);
+				if(pos < 0) {
+					continue;
+				}
+				String after = line.substring(pos + name.length()).trim();
+				int score = 0;
+				if(after.startsWith(";") || after.startsWith("=") || after.startsWith(",")) {
+					score += 10;
+				}
+				String trimmed = line.trim();
+				if(trimmed.startsWith("public") || trimmed.startsWith("private") || trimmed.startsWith("protected")
+					|| trimmed.contains(" static ") || trimmed.contains(" final ")) {
+					score += 2;
+				}
+				if(score > bestScore) {
+					bestScore = score;
+					bestLine = i;
+					bestPos = pos;
+				}
+			}
+			if(bestLine >= 0) {
+				return new CodeModel.Place(src, bestLine + 1, bestPos + 1, name);
+			}
+		} catch(Exception ex) {
+			// fall through to "not found"
+		}
+		return null;
+	}
+
+	private static int indexOfWord(String line, String word) {
+		int from = 0;
+		while(true) {
+			int idx = line.indexOf(word, from);
+			if(idx < 0) {
+				return -1;
+			}
+			boolean before = idx == 0 || !Character.isJavaIdentifierPart(line.charAt(idx - 1));
+			boolean after = idx + word.length() >= line.length() || !Character.isJavaIdentifierPart(line.charAt(idx + word.length()));
+			if(before && after) {
+				return idx;
+			}
+			from = idx + word.length();
+		}
+	}
+
 	// javac can see a project class only as a class file, in the output folder say; the model knows it has source
 	private static boolean inProject(Target target, CodeModel model) {
 		return model.method(target.key) != null || model.type(target.key) != null;
@@ -235,6 +366,7 @@ public class NavigationActions {
 
 	// Ctrl+O: the methods of the file in a popup, filtered as the name is typed, like Eclipse's quick outline.
 	public void goToMember(EditorTab tab) {
+		currentLocation = locationOf(tab, tab.editor.getControl().getCaretOffset());
 		if(!tab.file.getName().endsWith(".java")) {
 			info("Go to Method", "Open a Java file first.");
 			return;
@@ -258,6 +390,7 @@ public class NavigationActions {
 
 	// Ctrl+Shift+J: swaps between an implementation and its test, or a test and the classes it tests.
 	public void openTest(EditorTab tab) {
+		currentLocation = locationOf(tab, tab.editor.getControl().getCaretOffset());
 		EclipseProject p = project.get();
 		if(p == null) {
 			info("Open Test", "Open a project first.");

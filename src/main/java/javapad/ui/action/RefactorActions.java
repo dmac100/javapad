@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import javapad.lang.JavaAnalyzer;
 import javapad.lang.LocalAssigner;
+import javapad.lang.Renamer;
 import javapad.lang.SourceChange;
 import javapad.lang.StaticImporter;
 import org.eclipse.swt.SWT;
@@ -20,6 +21,7 @@ import org.eclipse.swt.widgets.Shell;
 public class RefactorActions {
 	private static final String LOCAL = "Assign to Local Variable";
 	private static final String STATIC = "Add Static Import";
+	private static final String RENAME = "Rename";
 
 	private final Shell shell;
 	private final CodeAssist assist;
@@ -75,6 +77,28 @@ public class RefactorActions {
 		int start = selection.x == selection.y ? caret : selection.x;
 		int end = selection.x == selection.y ? caret : selection.y;
 		analyze(tab, LOCAL, r -> LocalAssigner.assign(r, start, end), change -> apply(tab, LOCAL, change));
+	}
+
+	// Alt+Shift+R: renames the identifier at the cursor, or the selected one, in place with its other uses in the file.
+	public void rename(EditorTab tab) {
+		if(tab.editor.isReadOnly()) {
+			return;
+		}
+		String content = tab.editor.getContent();
+		Point selection = tab.editor.getControl().getSelection();
+		int[] range = Renamer.identifierAt(content, selection.x, selection.y);
+		if(range == null) {
+			info(RENAME, "Put the cursor on an identifier first.");
+			return;
+		}
+		analyze(tab, RENAME, r -> Renamer.ranges(r, range[0], range[1]), found -> {
+			Renamer.Ranges foundRanges = (Renamer.Ranges)found;
+			if(foundRanges.error != null) {
+				info(RENAME, foundRanges.error);
+				return;
+			}
+			tab.editor.beginRename(range[0], range[1], foundRanges.ranges);
+		});
 	}
 
 	public void addStaticImport(EditorTab tab) {

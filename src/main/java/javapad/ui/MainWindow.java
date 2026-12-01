@@ -459,6 +459,9 @@ public class MainWindow {
 
 	// Opens the file with the whole line selected.
 	public void openLine(Location loc) {
+		if(navigation != null) {
+			navigation.visit(loc);
+		}
 		EditorTab tab = editors.open(loc.file);
 		if(tab != null) {
 			tab.editor.highlightLine(loc.line);
@@ -467,6 +470,9 @@ public class MainWindow {
 	}
 
 	public void open(Location loc) {
+		if(navigation != null) {
+			navigation.visit(loc);
+		}
 		EditorTab tab = editors.open(loc.file);
 		if(tab != null) {
 			tab.editor.goTo(loc.line, loc.column);
@@ -475,6 +481,9 @@ public class MainWindow {
 
 	// shows library source or bytecode at the declaration that was asked for
 	void openLibrary(LibrarySource.View view) {
+		if(navigation != null) {
+			navigation.visit(new Location(view.file, view.line, view.column));
+		}
 		EditorTab tab = editors.openLibrary(view.file);
 		if(tab != null) {
 			tab.editor.goTo(view.line, view.column);
@@ -566,6 +575,9 @@ public class MainWindow {
 
 	// opens a search result with the match selected
 	void openMatch(File file, int line, int column, int length) {
+		if(navigation != null) {
+			navigation.visit(new Location(file, line, column));
+		}
 		EditorTab tab = editors.open(file);
 		if(tab != null) {
 			tab.editor.goTo(line, column);
