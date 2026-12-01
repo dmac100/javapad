@@ -32,6 +32,7 @@ public class CommitDialog {
 	private Button untrackedBox;
 	private final List<FileChange> listed = new ArrayList<FileChange>();
 	private final List<String> checked = new ArrayList<String>();
+	private String selected;
 
 	static class Request {
 		String message;
@@ -48,6 +49,12 @@ public class CommitDialog {
 		this.parent = parent;
 		this.repo = repo;
 		this.status = status;
+	}
+
+	// Opens the commit dialog with one file pre-ticked, for a commit of that single file.
+	public Request open(String selected) {
+		this.selected = selected;
+		return open();
 	}
 
 	Request open() {
@@ -115,7 +122,14 @@ public class CommitDialog {
 		Button cancel = new Button(buttons, SWT.PUSH);
 		cancel.setText("Cancel");
 		for(FileChange c : status.changes) {
-			if(!c.untracked()) {
+			if(selected != null) {
+				if(c.path.equals(selected)) {
+					checked.add(c.path);
+					if(c.oldPath != null) {
+						checked.add(c.oldPath);
+					}
+				}
+			} else if(!c.untracked()) {
 				checked.add(c.path);
 			}
 		}

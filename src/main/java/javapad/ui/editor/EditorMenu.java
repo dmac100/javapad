@@ -38,6 +38,7 @@ public class EditorMenu {
 		items.add(contextItem(menu, "Show in History", () -> w.git.showInHistory(tab.file)));
 		new MenuItem(menu, SWT.SEPARATOR);
 		items.add(contextItem(menu, "Add to Index", () -> w.git.addToIndex(tab.file)));
+		items.add(contextItem(menu, "Commit...", () -> w.git.commit(w.git.pathOf(tab.file))));
 		items.add(contextItem(menu, "Untrack", () -> w.git.untrack(tab.file)));
 		items.add(contextItem(menu, "Ignore", () -> w.git.ignore(tab.file)));
 		MenuItem assume = new MenuItem(menu, SWT.CHECK);

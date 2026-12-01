@@ -265,10 +265,14 @@ public class GitActions {
 	}
 
 	public void commit() {
+		commit(null);
+	}
+
+	public void commit(String selected) {
 		if(!ready()) {
 			return;
 		}
-		CommitDialog.Request req = new CommitDialog(w.shell, repo, repo.status(true), (parent, change) -> compareWithHead(parent, change)).open();
+		CommitDialog.Request req = new CommitDialog(w.shell, repo, repo.status(true), (parent, change) -> compareWithHead(parent, change)).open(selected);
 		if(req == null) {
 			return;
 		}
