@@ -12,7 +12,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import javapad.lang.JavaAnalyzer;
 import javapad.lang.LibrarySource;
+import javapad.lang.Navigator;
 import javapad.lang.Occurrences;
 import javapad.model.Problem;
 import org.eclipse.swt.SWT;
@@ -272,6 +274,16 @@ public class EditorTabs implements TabDrag.Host {
 			}
 			if(assist != null && java) {
 				tab.editor.setOccurrenceFinder((t, offset, length, done) -> assist.submit(() -> Occurrences.find(assist.analyzer(), tab.file, t, offset, length), done));
+			}
+			if(assist != null && java) {
+				tab.editor.setTooltipFinder((t, offset, length, done) -> assist.submit(() -> {
+					JavaAnalyzer a = assist.analyzer();
+					if(a == null) {
+						return null;
+					}
+					JavaAnalyzer.Result r = a.analyze(tab.file, t);
+					return r == null ? null : Navigator.tooltip(r, offset);
+				}, done));
 			}
 			if(navigation != null && java) {
 				tab.editor.setNavigation(new CodeEditor.Navigation() {

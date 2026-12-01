@@ -620,24 +620,19 @@ public class CodeEditor {
 		final int start = word[0];
 		final int length = word[1] - word[0];
 		final String content = text.getText();
-		text.getDisplay().timerExec(300, () -> {
+		tooltipFinder.find(content, start, length, tip -> {
 			if(text.isDisposed() || request != tooltipRequest) {
 				return;
 			}
-			tooltipFinder.find(content, start, length, tip -> {
-				if(text.isDisposed() || request != tooltipRequest) {
-					return;
+			if(tip == null || tip.isEmpty()) {
+				if(shownTip != null) {
+					shownTip = null;
+					text.setToolTipText(null);
 				}
-				if(tip == null || tip.isEmpty()) {
-					if(shownTip != null) {
-						shownTip = null;
-						text.setToolTipText(null);
-					}
-				} else if(!tip.equals(shownTip)) {
-					shownTip = tip;
-					text.setToolTipText(tip);
-				}
-			});
+			} else if(!tip.equals(shownTip)) {
+				shownTip = tip;
+				text.setToolTipText(tip);
+			}
 		});
 	}
 
