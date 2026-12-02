@@ -62,6 +62,9 @@ public class HistoryPane {
 	private int limit = LIMIT;
 	// the commit to select when the log has been read
 	private String reveal;
+	private boolean selectFirst;
+	// the name the shown file had in each commit, so renames are followed
+	private java.util.Map<String, String> names = new java.util.HashMap<String, String>();
 	private int logGeneration;
 	private int filesGeneration;
 	private int diffGeneration;
@@ -193,6 +196,7 @@ public class HistoryPane {
 		this.path = path;
 		limit = LIMIT;
 		reveal = null;
+		selectFirst = path != null;
 		w.showBottomTab("history");
 		refresh();
 	}
@@ -241,11 +245,17 @@ public class HistoryPane {
 		int count = limit;
 		w.git.background(() -> {
 			List<Commit> list = repo.log(shownPath, count, shownPath == null && everything);
+			java.util.Map<String, String> fileNames = shownPath == null ? new java.util.HashMap<String, String>() : repo.namesInHistory(shownPath);
 			return () -> {
 				if(mine == logGeneration && repo == w.git.repo()) {
+					names = fileNames;
 					setCommits(shownPath == null ? list : linear(list));
 					String wanted = reveal;
 					reveal = null;
+					if(wanted == null && keep == null && selectFirst && !commits.isEmpty()) {
+						wanted = commits.get(0).hash;
+					}
+					selectFirst = false;
 					select(wanted != null ? wanted : keep);
 				}
 			};
@@ -336,6 +346,18 @@ public class HistoryPane {
 				for(ChangedFile f : list) {
 					TableItem item = new TableItem(fileTable, SWT.NONE);
 					item.setText(new String[] {f.path, f.label()});
+				}
+				fileTable.getColumn(0).pack();
+				fileTable.getColumn(0).setWidth(Math.max(300, fileTable.getColumn(0).getWidth() + 10));
+				if(path != null) {
+					for(int i = 0; i < list.size(); i++) {
+						if(list.get(i).path.equals(names.getOrDefault(c.hash, path))) {
+							fileTable.setSelection(i);
+							fileTable.showSelection();
+							fileSelected();
+							break;
+						}
+					}
 				}
 			};
 		});

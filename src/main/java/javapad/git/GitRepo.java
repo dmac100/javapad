@@ -103,6 +103,24 @@ public class GitRepo {
 		return r.ok() ? parseLog(r.out) : new ArrayList<Commit>();
 	}
 
+	// The name a file had in each commit of its history, following renames.
+	public java.util.Map<String, String> namesInHistory(String path) {
+		java.util.Map<String, String> names = new java.util.HashMap<String, String>();
+		GitResult r = git("-c", "core.quotepath=off", "log", "--follow", "-M", "--name-only", "--format=%x01%H", "--", path);
+		if(r.ok()) {
+			for(String rec : r.out.split("\u0001")) {
+				String[] lines = rec.split("\n");
+				for(int i = 1; i < lines.length; i++) {
+					if(!lines[i].isEmpty()) {
+						names.put(lines[0].trim(), lines[i]);
+						break;
+					}
+				}
+			}
+		}
+		return names;
+	}
+
 	public static List<Commit> parseLog(String text) {
 		List<Commit> list = new ArrayList<Commit>();
 		for(String rec : text.split(END)) {
