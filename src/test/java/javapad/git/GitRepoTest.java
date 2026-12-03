@@ -375,4 +375,15 @@ public class GitRepoTest {
 		assertFalse(s.modified("a/b/c"));
 		assertFalse(s.modified("x"));
 	}
+
+	@Test
+	public void commitDiffCanIgnoreWhitespaceChanges() throws Exception {
+		commit("a.txt", "one\ntwo\n", "first");
+		write("a.txt", "one\n    two\n");
+		assertTrue(repo.add(Arrays.asList("a.txt")).ok());
+		assertTrue(repo.commit("indent", "", "", false, Arrays.asList()).ok());
+		String head = repo.log(null, 1, false).get(0).hash;
+		assertTrue(repo.commitDiff(head, "a.txt", false).contains("+    two"));
+		assertFalse(repo.commitDiff(head, "a.txt", true).contains("+    two"));
+	}
 }

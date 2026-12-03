@@ -30,6 +30,7 @@ public class CommitWindow {
 	private final List<ChangedFile> files;
 	private final Shell shell;
 	private final StyledText details;
+	private final DiffView diffView;
 	private final Table fileTable;
 	private int generation;
 
@@ -90,6 +91,7 @@ public class CommitWindow {
 		details.setBackground(theme.background);
 		details.setForeground(theme.foreground);
 		ReadOnlyText.installKeys(details);
+		diffView = new DiffView(details, theme, () -> showDiff());
 		sash.setWeights(new int[] {30, 70});
 		fileTable.addListener(SWT.Selection, e -> showDiff());
 		fileTable.addListener(SWT.DefaultSelection, e -> {
@@ -116,12 +118,13 @@ public class CommitWindow {
 		String head = HistoryPane.describe(commit);
 		int headLines = head.split("\n", -1).length - 1;
 		int mine = ++generation;
-		DiffView.show(details, head, theme, headLines);
+		boolean ignore = diffView.ignoreWhitespace();
+		diffView.show(head, headLines);
 		w.git.background(() -> {
-			String diff = HistoryPane.limited(repo.commitDiff(commit.hash, path));
+			String diff = HistoryPane.limited(repo.commitDiff(commit.hash, path, ignore));
 			return () -> {
 				if(mine == generation && !shell.isDisposed()) {
-					DiffView.show(details, head + diff, theme, headLines);
+					diffView.show(head + diff, headLines);
 					details.setTopIndex(0);
 				}
 			};

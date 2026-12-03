@@ -211,7 +211,15 @@ public class GitRepo {
 
 	// The unified diff of a commit against its first parent, for one file or (path null) all of it.
 	public String commitDiff(String hash, String path) {
+		return commitDiff(hash, path, false);
+	}
+
+	// ignoreWhitespace leaves out the changes that are only in whitespace
+	public String commitDiff(String hash, String path, boolean ignoreWhitespace) {
 		List<String> args = new ArrayList<String>(Arrays.asList("show", "--first-parent", "--format=", "-M", "--no-color", hash));
+		if(ignoreWhitespace) {
+			args.add("-w");
+		}
 		if(path != null) {
 			args.add("--");
 			args.add(path);

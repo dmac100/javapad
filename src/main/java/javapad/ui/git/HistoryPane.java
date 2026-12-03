@@ -47,6 +47,7 @@ public class HistoryPane {
 	private final Button allRadio;
 	private final Table commitTable;
 	private final StyledText details;
+	private final DiffView diffView;
 	private final Table fileTable;
 	private final SashForm vertical;
 	private final SashForm lower;
@@ -106,6 +107,7 @@ public class HistoryPane {
 		details = new StyledText(lower, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL | SWT.READ_ONLY);
 		details.setFont(theme.font);
 		ReadOnlyText.installKeys(details);
+		diffView = new DiffView(details, theme, () -> reloadDiff());
 		fileTable = new Table(lower, SWT.FULL_SELECTION | SWT.SINGLE | SWT.BORDER | SWT.V_SCROLL);
 		fileTable.setHeaderVisible(true);
 		String[] fileTitles = {"Changed Files", "State"};
@@ -305,6 +307,34 @@ public class HistoryPane {
 		}
 	}
 
+	// until a file is chosen, the pane shows the diff of the whole commit
+	void loadWholeDiff(Commit c) {
+		GitRepo repo = w.git.repo();
+		boolean ignore = diffView.ignoreWhitespace();
+		int whole = ++diffGeneration;
+		w.git.background(() -> {
+			String diff = limited(repo.commitDiff(c.hash, null, ignore));
+			return () -> {
+				if(whole == diffGeneration && c == selectedCommit() && selectedFile() == null) {
+					showDetails(c, diff);
+				}
+			};
+		});
+	}
+
+	// loads the diff on show again, when the whitespace option has changed
+	void reloadDiff() {
+		Commit c = selectedCommit();
+		if(c == null) {
+			return;
+		}
+		if(selectedFile() != null) {
+			fileSelected();
+		} else {
+			loadWholeDiff(c);
+		}
+	}
+
 	Commit selectedCommit() {
 		int i = commitTable.getSelectionIndex();
 		return i < 0 || i >= commits.size() ? null : commits.get(i);
@@ -320,21 +350,12 @@ public class HistoryPane {
 		fileTable.removeAll();
 		files = new ArrayList<ChangedFile>();
 		if(c == null) {
-			details.setText("");
+			diffView.clear();
 			return;
 		}
 		showDetails(c, "");
 		GitRepo repo = w.git.repo();
-		// until a file is chosen, the pane shows the diff of the whole commit
-		int whole = ++diffGeneration;
-		w.git.background(() -> {
-			String diff = limited(repo.commitDiff(c.hash, null));
-			return () -> {
-				if(whole == diffGeneration && c == selectedCommit() && selectedFile() == null) {
-					showDetails(c, diff);
-				}
-			};
-		});
+		loadWholeDiff(c);
 		int mine = ++filesGeneration;
 		w.git.background(() -> {
 			List<ChangedFile> list = repo.changedFiles(c.hash);
@@ -377,8 +398,9 @@ public class HistoryPane {
 		}
 		GitRepo repo = w.git.repo();
 		int mine = ++diffGeneration;
+		boolean ignore = diffView.ignoreWhitespace();
 		w.git.background(() -> {
-			String diff = limited(repo.commitDiff(c.hash, f.path));
+			String diff = limited(repo.commitDiff(c.hash, f.path, ignore));
 			return () -> {
 				if(mine == diffGeneration && c == selectedCommit() && f == selectedFile()) {
 					showDetails(c, diff);
@@ -391,7 +413,7 @@ public class HistoryPane {
 	void showDetails(Commit c, String diff) {
 		String head = describe(c);
 		detailLines = head.split("\n", -1).length - 1;
-		DiffView.show(details, head + diff, theme, detailLines);
+		diffView.show(head + diff, detailLines);
 		details.setTopIndex(0);
 	}
 
