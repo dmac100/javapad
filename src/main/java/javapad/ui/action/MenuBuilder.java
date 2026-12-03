@@ -220,7 +220,7 @@ public class MenuBuilder {
 		w.projectTree.getControl().setMenu(treeMenu);
 		w.sourceTree.getControl().setMenu(treeMenu);
 		menuItem(treeMenu, "Run", 0, () -> w.runSelected());
-		menuItem(treeMenu, "Run Tests", 0, () -> w.run.runTestsIn(w.activeTree().selected()));
+		menuItem(treeMenu, "Run Tests", 0, () -> w.run.runTestsIn(w.activeTree().selectedFiles()));
 		menuItem(treeMenu, "New File...", 0, () -> w.files.newFile());
 		menuItem(treeMenu, "New Folder...", 0, () -> w.files.newFolder());
 		menuItem(treeMenu, "Rename / Move...", 0, () -> w.files.renameSelected());

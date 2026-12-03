@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -511,11 +512,23 @@ public class RunController {
 	}
 
 	void runTestsIn(File target) {
+		runTestsIn(Collections.singletonList(target));
+	}
+
+	// The tests in all the files and folders; with nothing found in them, every test in the project.
+	void runTestsIn(List<File> targets) {
 		if(project == null) {
 			error("Open a project first.");
 			return;
 		}
-		List<File> files = TestFinder.find(target, project.sourceFolders);
+		List<File> files = new ArrayList<File>();
+		for(File target : targets) {
+			for(File f : TestFinder.find(target, project.sourceFolders)) {
+				if(!files.contains(f)) {
+					files.add(f);
+				}
+			}
+		}
 		if(files.isEmpty()) {
 			files = TestFinder.findAll(project.sourceFolders);
 		}

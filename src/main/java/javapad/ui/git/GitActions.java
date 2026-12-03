@@ -8,6 +8,7 @@ import javapad.ui.editor.CodeEditor;
 import javapad.ui.editor.EditorTab;
 
 import java.io.File;
+import javapad.ui.pane.ProjectTree;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -319,6 +320,18 @@ public class GitActions {
 		return w.activeTree().selected();
 	}
 
+	// the repository paths of every selected file or folder, those inside a selected folder left out
+	List<String> selectedPaths() {
+		List<String> paths = new ArrayList<String>();
+		for(File f : ProjectTree.topmost(w.activeTree().selectedFiles())) {
+			String path = pathOf(f);
+			if(path != null) {
+				paths.add(path);
+			}
+		}
+		return paths;
+	}
+
 	void init() {
 		EclipseProject project = w.project();
 		if(project == null || repo != null) {
@@ -474,7 +487,10 @@ public class GitActions {
 	}
 
 	public void addToIndex() {
-		addToIndex(selectedFile());
+		List<String> paths = selectedPaths();
+		if(!paths.isEmpty()) {
+			run("Add", r -> r.add(paths), false);
+		}
 	}
 
 	public void addToIndex(File f) {
@@ -485,7 +501,10 @@ public class GitActions {
 	}
 
 	public void untrack() {
-		untrack(selectedFile());
+		List<String> paths = selectedPaths();
+		if(!paths.isEmpty() && ConfirmDialog.confirm(w.shell, "Untrack", "Stop tracking " + (paths.size() == 1 ? paths.get(0) : paths.size() + " items") + "? The files stay on disk.")) {
+			run("Untrack", r -> r.untrack(paths), false);
+		}
 	}
 
 	public void untrack(File f) {
@@ -507,7 +526,22 @@ public class GitActions {
 
 	// Flips the "assume unchanged" flag of the selected file or folder.
 	public void toggleAssumeUnchanged() {
-		toggleAssumeUnchanged(selectedFile());
+		List<String> paths = selectedPaths();
+		if(paths.isEmpty()) {
+			return;
+		}
+		// the first selected item decides whether the flag goes on or off for all of them
+		boolean on = !repo.assumedUnchanged(paths.get(0));
+		run(on ? "Assume Unchanged" : "No Longer Assume Unchanged", r -> {
+			GitResult last = new GitResult(0, "", "");
+			for(String path : paths) {
+				last = r.assumeUnchanged(path, on);
+				if(!last.ok()) {
+					break;
+				}
+			}
+			return last;
+		}, false);
 	}
 
 	public void toggleAssumeUnchanged(File f) {
@@ -520,7 +554,26 @@ public class GitActions {
 	}
 
 	public void ignore() {
-		ignore(selectedFile());
+		List<File> files = new ArrayList<File>();
+		for(File f : ProjectTree.topmost(w.activeTree().selectedFiles())) {
+			String path = pathOf(f);
+			if(path != null && !path.equals(".")) {
+				files.add(f);
+			}
+		}
+		if(files.isEmpty()) {
+			return;
+		}
+		run("Ignore", r -> {
+			GitResult last = new GitResult(0, "", "");
+			for(File f : files) {
+				last = r.ignore(pathOf(f), f.isDirectory());
+				if(!last.ok()) {
+					break;
+				}
+			}
+			return last;
+		}, false);
 	}
 
 	public void ignore(File f) {
@@ -532,7 +585,36 @@ public class GitActions {
 
 	// head: the last commit; otherwise the version before the last change to the file
 	public void replaceWith(boolean head) {
+		List<String> paths = new ArrayList<String>(selectedPaths());
+		paths.remove(".");
+		if(paths.size() > 1) {
+			if(!ConfirmDialog.confirm(w.shell, "Replace", "Replace " + paths.size() + " items with the " + (head ? "head" : "previous") + " revision? Local changes are lost.")) {
+				return;
+			}
+			run("Replace", r -> {
+				GitResult last = new GitResult(0, "", "");
+				for(String path : paths) {
+					last = restorePath(r, path, head);
+					if(!last.ok()) {
+						break;
+					}
+				}
+				return last;
+			}, true);
+			return;
+		}
 		replaceWith(selectedFile(), head, null);
+	}
+
+	static GitResult restorePath(GitRepo r, String path, boolean head) {
+		if(head) {
+			return r.restore("HEAD", Arrays.asList(path));
+		}
+		List<Commit> log = r.log(path, 2, false);
+		if(log.size() < 2) {
+			return new GitResult(1, "", "There is no previous revision of " + path + ".");
+		}
+		return r.restore(log.get(1).hash, Arrays.asList(path));
 	}
 
 	// after: runs when the file has been replaced (an editor showing it can reload then)
@@ -544,16 +626,7 @@ public class GitActions {
 		if(!ConfirmDialog.confirm(w.shell, "Replace", "Replace " + path + " with the " + (head ? "head" : "previous") + " revision? Local changes are lost.")) {
 			return;
 		}
-		run("Replace", r -> {
-			if(head) {
-				return r.restore("HEAD", Arrays.asList(path));
-			}
-			List<Commit> log = r.log(path, 2, false);
-			if(log.size() < 2) {
-				return new GitResult(1, "", "There is no previous revision of " + path + ".");
-			}
-			return r.restore(log.get(1).hash, Arrays.asList(path));
-		}, true, after);
+		run("Replace", r -> restorePath(r, path, head), true, after);
 	}
 
 	void comparePreviousOfSelected() {

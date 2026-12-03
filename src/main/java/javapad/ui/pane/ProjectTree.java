@@ -7,7 +7,9 @@ import javapad.ui.editor.ProblemMarks;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -57,7 +59,7 @@ public class ProjectTree {
 
 	public ProjectTree(Composite parent, boolean sourcesOnly) {
 		this.sourcesOnly = sourcesOnly;
-		tree = new Tree(parent, SWT.BORDER | SWT.SINGLE | SWT.V_SCROLL | SWT.H_SCROLL);
+		tree = new Tree(parent, SWT.BORDER | SWT.MULTI | SWT.V_SCROLL | SWT.H_SCROLL);
 		tree.addListener(SWT.PaintItem, e -> {
 			paintName(e);
 			paintBranch(e);
@@ -67,6 +69,9 @@ public class ProjectTree {
 		tree.addListener(SWT.Expand, e -> fill((TreeItem)e.item));
 		tree.addListener(SWT.Dispose, e -> disposeColor());
 		tree.addListener(SWT.DefaultSelection, e -> {
+			if(tree.getSelectionCount() != 1) {
+				return;
+			}
 			File f = selected();
 			if(f == null) {
 				return;
@@ -84,15 +89,20 @@ public class ProjectTree {
 		Transfer[] types = {TextTransfer.getInstance()};
 		DragSource source = new DragSource(tree, DND.DROP_MOVE);
 		source.setTransfer(types);
-		File[] dragged = new File[1];
+		List<File> dragged = new ArrayList<File>();
 		source.addDragListener(new DragSourceAdapter() {
 			public void dragStart(DragSourceEvent e) {
-				dragged[0] = selected();
-				e.doit = dragged[0] != null && project != null && !dragged[0].equals(project.root);
+				dragged.clear();
+				dragged.addAll(topmost(selectedFiles()));
+				e.doit = !dragged.isEmpty() && project != null && !dragged.contains(project.root);
 			}
 
 			public void dragSetData(DragSourceEvent e) {
-				e.data = dragged[0] == null ? "" : dragged[0].getPath();
+				StringBuilder sb = new StringBuilder();
+				for(File f : dragged) {
+					sb.append(sb.length() == 0 ? "" : "\n").append(f.getPath());
+				}
+				e.data = sb.toString();
 			}
 		});
 		DropTarget target = new DropTarget(tree, DND.DROP_MOVE);
@@ -105,24 +115,36 @@ public class ProjectTree {
 
 			public void drop(DropTargetEvent e) {
 				File dir = dropDir(e);
-				File f = dragged[0];
-				dragged[0] = null;
-				if(dir != null && f != null) {
-					mover.accept(f, dir);
+				List<File> files = new ArrayList<File>(dragged);
+				dragged.clear();
+				if(dir != null) {
+					for(File f : files) {
+						mover.accept(f, dir);
+					}
 				}
 			}
 
+			// the folder the drop lands in, or null when it cannot take every dragged file
 			private File dropDir(DropTargetEvent e) {
-				File f = dragged[0];
 				TreeItem over = tree.getItem(tree.toControl(e.x, e.y));
-				if(f == null || over == null || !(over.getData() instanceof File)) {
+				if(dragged.isEmpty() || over == null || !(over.getData() instanceof File)) {
 					return null;
 				}
 				File dir = (File)over.getData();
 				if(!dir.isDirectory()) {
 					dir = dir.getParentFile();
 				}
-				return dir == null || dir.equals(f.getParentFile()) || dir.toPath().startsWith(f.toPath()) ? null : dir;
+				if(dir == null) {
+					return null;
+				}
+				boolean anyMoves = false;
+				for(File f : dragged) {
+					if(dir.toPath().startsWith(f.toPath())) {
+						return null;
+					}
+					anyMoves |= !dir.equals(f.getParentFile());
+				}
+				return anyMoves ? dir : null;
 			}
 		});
 	}
@@ -353,6 +375,35 @@ public class ProjectTree {
 		return (File)sel[0].getData();
 	}
 
+	// Every selected file or folder, in tree order.
+	public List<File> selectedFiles() {
+		List<File> files = new ArrayList<File>();
+		for(TreeItem item : tree.getSelection()) {
+			if(item.getData() instanceof File) {
+				files.add((File)item.getData());
+			}
+		}
+		return files;
+	}
+
+	// The files without any folder of the list above them: acting on a folder acts on what is in it.
+	public static List<File> topmost(List<File> files) {
+		List<File> top = new ArrayList<File>();
+		for(File f : files) {
+			boolean inside = false;
+			for(File other : files) {
+				if(other != f && f.toPath().startsWith(other.toPath()) && !f.equals(other)) {
+					inside = true;
+					break;
+				}
+			}
+			if(!inside && !top.contains(f)) {
+				top.add(f);
+			}
+		}
+		return top;
+	}
+
 	public void selectRoot() {
 		if(tree.getItemCount() > 0) {
 			tree.setSelection(tree.getItem(0));
@@ -445,14 +496,33 @@ public class ProjectTree {
 		for(TreeItem top : tree.getItems()) {
 			collectExpanded(top, open);
 		}
-		File selection = selected();
+		List<File> selection = selectedFiles();
 		build();
 		for(TreeItem top : tree.getItems()) {
 			restoreExpanded(top, open);
 		}
-		if(selection != null) {
-			reveal(selection);
+		List<TreeItem> items = new ArrayList<TreeItem>();
+		for(File f : selection) {
+			TreeItem found = find(f);
+			if(found != null) {
+				items.add(found);
+			}
 		}
+		if(!items.isEmpty()) {
+			tree.setSelection(items.toArray(new TreeItem[0]));
+			tree.showItem(items.get(0));
+		}
+	}
+
+	TreeItem find(File file) {
+		Path target = real(file);
+		for(TreeItem top : tree.getItems()) {
+			TreeItem found = descend(top, target);
+			if(found != null) {
+				return found;
+			}
+		}
+		return null;
 	}
 
 	void build() {

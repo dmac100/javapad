@@ -18,6 +18,8 @@ import javapad.git.GitResult;
 import javapad.model.EclipseProject;
 import javapad.ui.editor.EditorTab;
 import javapad.ui.editor.EditorTabs;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import javapad.model.JavaTemplate;
 import org.eclipse.swt.widgets.Shell;
@@ -84,13 +86,27 @@ public class FileActions {
 	}
 
 	void deleteSelected() {
-		File f = activeTree.get().selected();
 		EclipseProject p = project.get();
-		if(f == null || p == null || f.equals(p.root)) {
+		List<File> files = new ArrayList<File>();
+		for(File f : ProjectTree.topmost(activeTree.get().selectedFiles())) {
+			if(p != null && !f.equals(p.root)) {
+				files.add(f);
+			}
+		}
+		if(files.isEmpty()) {
 			return;
 		}
-		if(ConfirmDialog.confirm(shell, "Delete", "Delete " + f.getName() + (f.isDirectory() ? " and everything in it?" : "?"))) {
-			FileUtil.deleteRecursive(f);
+		String question;
+		if(files.size() == 1) {
+			File f = files.get(0);
+			question = "Delete " + f.getName() + (f.isDirectory() ? " and everything in it?" : "?");
+		} else {
+			question = "Delete these " + files.size() + " items (folders with everything in them)?";
+		}
+		if(ConfirmDialog.confirm(shell, "Delete", question)) {
+			for(File f : files) {
+				FileUtil.deleteRecursive(f);
+			}
 			refreshTrees.run();
 		}
 	}
@@ -115,7 +131,8 @@ public class FileActions {
 	}
 
 	private File selectedMovable() {
-		File f = activeTree.get().selected();
+		ProjectTree tree = activeTree.get();
+		File f = tree.selectedFiles().size() == 1 ? tree.selected() : null;
 		EclipseProject p = project.get();
 		return f == null || p == null || f.equals(p.root) ? null : f;
 	}
