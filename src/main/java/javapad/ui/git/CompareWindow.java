@@ -12,6 +12,8 @@ import java.util.List;
 import javapad.git.LineDiff;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
+import org.eclipse.swt.dnd.Clipboard;
+import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;
@@ -41,6 +43,8 @@ public class CompareWindow {
 	// the runs of rows that differ, for the markers in the margins
 	private List<LineDiff.Block> blocks = new ArrayList<LineDiff.Block>();
 	private boolean syncing;
+	// the side the context menu was opened on
+	private StyledText menuTarget;
 	// the line number of each row on each side, 0 where the side has no line
 	private int[] leftNumbers = new int[0];
 	private int[] rightNumbers = new int[0];
@@ -135,6 +139,10 @@ public class CompareWindow {
 		left.addListener(SWT.Paint, e -> paintMarkers(left, leftNumbers, e.gc));
 		right.addListener(SWT.Paint, e -> paintMarkers(right, rightNumbers, e.gc));
 		Menu menu = new Menu(shell, SWT.POP_UP);
+		MenuItem copy = new MenuItem(menu, SWT.PUSH);
+		copy.setText("Copy");
+		copy.addListener(SWT.Selection, e -> copy(menuTarget));
+		new MenuItem(menu, SWT.SEPARATOR);
 		MenuItem whitespace = new MenuItem(menu, SWT.CHECK);
 		whitespace.setText("Show Whitespace");
 		whitespace.setSelection(showWhitespace);
@@ -151,6 +159,8 @@ public class CompareWindow {
 				show(before, after, true);
 			}
 		});
+		left.addListener(SWT.MenuDetect, e -> menuTarget = left);
+		right.addListener(SWT.MenuDetect, e -> menuTarget = right);
 		left.setMenu(menu);
 		right.setMenu(menu);
 		left.addListener(SWT.Paint, e -> follow(left, right));
@@ -192,14 +202,54 @@ public class CompareWindow {
 		t.setFont(theme.font);
 		t.setBackground(theme.background);
 		t.setForeground(theme.foreground);
-		ReadOnlyText.installKeys(t);
+		ReadOnlyText.installKeys(t, () -> copy(t));
 		return t;
+	}
+
+	// Puts the selected text on the clipboard without the blank lines that only line the two sides up.
+	void copy(StyledText t) {
+		if(t == null) {
+			return;
+		}
+		int[] numbers = t == left ? leftNumbers : rightNumbers;
+		Point sel = t.getSelection();
+		if(sel.x == sel.y) {
+			return;
+		}
+		List<String> parts = new ArrayList<String>();
+		int last = t.getLineAtOffset(sel.y);
+		for(int line = t.getLineAtOffset(sel.x); line <= last; line++) {
+			if(line < numbers.length && numbers[line] == 0) {
+				continue;
+			}
+			int start = t.getOffsetAtLine(line);
+			int from = Math.max(sel.x, start);
+			int to = Math.min(sel.y, start + t.getLine(line).length());
+			parts.add(to > from ? t.getText(from, to - 1) : "");
+		}
+		if(parts.isEmpty()) {
+			return;
+		}
+		Clipboard clipboard = new Clipboard(t.getDisplay());
+		clipboard.setContents(new Object[] {String.join("\n", parts)}, new org.eclipse.swt.dnd.Transfer[] {TextTransfer.getInstance()});
+		clipboard.dispose();
 	}
 
 	// the line numbers and whitespace, then a bar in the left margin beside every line that differs, on both sides so the two can be matched up
 	void paintMarkers(StyledText t, int[] numbers, GC gc) {
 		int height = t.getClientArea().height;
 		int lines = t.getLineCount();
+		// the rows that only line the sides up cannot be selected: any selection colour on them is painted over
+		gc.setBackground(theme.background);
+		for(int row = t.getTopIndex(); row < Math.min(lines, numbers.length); row++) {
+			int y = t.getLinePixel(row);
+			if(y > height) {
+				break;
+			}
+			if(numbers[row] == 0) {
+				gc.fillRectangle(0, y, t.getClientArea().width, t.getLineHeight(t.getOffsetAtLine(row)));
+			}
+		}
 		if(showWhitespace) {
 			WhitespaceMarks.paint(t, gc, theme.foreground);
 		}
