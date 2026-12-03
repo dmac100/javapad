@@ -114,17 +114,31 @@ public class CodeModel {
 	}
 
 	public static String methodDisplay(ExecutableElement m, Elements elements, Types types) {
+		return methodDisplay(m, elements, types, true);
+	}
+
+	// With generics, parameters keep their type arguments (List<String>) rather than being erased.
+	public static String methodDisplay(ExecutableElement m, Elements elements, Types types, boolean erase) {
+		List<TypeMirror> params = new ArrayList<TypeMirror>();
+		for(VariableElement p : m.getParameters()) {
+			params.add(erase ? types.erasure(p.asType()) : p.asType());
+		}
+		return methodDisplay(m, params);
+	}
+
+	// The parameter types are given, so a call can show them as resolved at the call site.
+	public static String methodDisplay(ExecutableElement m, List<? extends TypeMirror> params) {
 		TypeElement owner = (TypeElement)m.getEnclosingElement();
 		String ownerName = owner.getSimpleName().length() == 0 ? "<anonymous " + superName(owner) + ">" : owner.getSimpleName().toString();
 		StringBuilder sb = m.getKind() == ElementKind.CONSTRUCTOR ? new StringBuilder("new ").append(ownerName) : new StringBuilder(ownerName).append('.').append(m.getSimpleName());
 		sb.append('(');
 		boolean first = true;
-		for(VariableElement p : m.getParameters()) {
+		for(TypeMirror p : params) {
 			if(!first) {
 				sb.append(", ");
 			}
 			first = false;
-			sb.append(Names.shorten(types.erasure(p.asType()).toString()));
+			sb.append(Names.shorten(p.toString()));
 		}
 		return sb.append(')').toString();
 	}

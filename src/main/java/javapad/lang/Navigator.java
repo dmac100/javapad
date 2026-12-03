@@ -19,7 +19,10 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import java.util.List;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.ExecutableType;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeKind;
 
 public class Navigator {
@@ -75,6 +78,26 @@ public class Navigator {
 		return e.getSimpleName().toString();
 	}
 
+	// The signature of the method called at the offset as javac resolved them for that
+	// call (List<String>.add takes String, not E, and returns boolean); null when the offset is not on a call.
+	static ExecutableType resolvedType(JavaAnalyzer.Result r, int offset) {
+		for(TreePath p = r.pathAt(offset); p != null; p = p.getParentPath()) {
+			Tree leaf = p.getLeaf();
+			if(leaf instanceof MethodInvocationTree) {
+				try {
+					TypeMirror t = r.trees.getTypeMirror(new TreePath(p, ((MethodInvocationTree)leaf).getMethodSelect()));
+					if(t instanceof ExecutableType) {
+						return (ExecutableType)t;
+					}
+				} catch(Exception ex) {
+					// fall back to the declared parameters
+				}
+				return null;
+			}
+		}
+		return null;
+	}
+
 	// A short description of the element at the offset: its type and declaration name.
 	public static String tooltip(JavaAnalyzer.Result r, int offset) {
 		Element e = elementAt(r, offset);
@@ -84,6 +107,18 @@ public class Navigator {
 		StringBuilder sb = new StringBuilder();
 		if(e instanceof VariableElement) {
 			sb.append(e.asType().toString()).append(" ").append(e.getSimpleName());
+		} else if(e instanceof ExecutableElement) {
+			ExecutableElement m = (ExecutableElement)e;
+			ExecutableType resolved = resolvedType(r, offset);
+			TypeMirror returns = resolved != null ? resolved.getReturnType() : m.getReturnType();
+			if(m.getKind() != ElementKind.CONSTRUCTOR) {
+				sb.append(Names.shorten(returns.toString())).append(' ');
+			}
+			if(resolved != null) {
+				sb.append(CodeModel.methodDisplay(m, resolved.getParameterTypes()));
+			} else {
+				sb.append(CodeModel.methodDisplay(m, r.elements, r.types, false));
+			}
 		} else {
 			sb.append(describe(e, r));
 		}
