@@ -75,4 +75,16 @@ public class LineDiffTest {
 		org.junit.Assert.assertEquals(2, blocks.get(1).length);
 		org.junit.Assert.assertTrue(LineDiff.blocks(LineDiff.diff("a\n", "a\n")).isEmpty());
 	}
+
+	@Test
+	public void ignoringWhitespaceTreatsReindentedLinesAsSame() {
+		String before = "a\n\tb\nc\n";
+		String after = "a\n    b \nc\n";
+		assertEquals("=~=", kinds(LineDiff.diff(before, after)));
+		List<LineDiff.Row> rows = LineDiff.diff(before, after, true);
+		assertEquals("===", kinds(rows));
+		assertEquals("\tb", rows.get(1).left);
+		assertEquals("    b ", rows.get(1).right);
+		assertEquals("=~=", kinds(LineDiff.diff("a\nb\nc\n", "a\nB\nc\n", true)));
+	}
 }

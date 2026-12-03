@@ -424,53 +424,10 @@ public class CodeEditor {
 		return Math.max(7, Math.min(11, text.getLineHeight() - 6));
 	}
 
-	// an error or warning sign in the left margin of each line with a problem
-	// Draws a dot over each space, an arrow over each tab and the kind of line break at the end of each visible line.
 	void paintWhitespace(GC gc) {
-		if(!theme.showWhitespace) {
-			return;
+		if(theme.showWhitespace) {
+			WhitespaceMarks.paint(text, gc, theme.foreground);
 		}
-		int lines = text.getLineCount();
-		int first = text.getTopIndex();
-		int visible = text.getClientArea().height / Math.max(1, text.getLineHeight()) + 2;
-		int width = text.getClientArea().width;
-		// the text colour, faded: visible on both the dark and the light background
-		gc.setForeground(theme.foreground);
-		gc.setBackground(theme.foreground);
-		gc.setAlpha(60);
-		for(int line = first; line < Math.min(lines, first + visible); line++) {
-			String content = text.getLine(line);
-			int start = text.getOffsetAtLine(line);
-			int y = text.getLinePixel(line);
-			int lineHeight = text.getLineHeight(start);
-			for(int i = 0; i < content.length(); i++) {
-				char c = content.charAt(i);
-				if(c != ' ' && c != '\t') {
-					continue;
-				}
-				Point from = text.getLocationAtOffset(start + i);
-				Point to = text.getLocationAtOffset(start + i + 1);
-				if(to.x < 0 || from.x > width) {
-					continue;
-				}
-				int mid = y + lineHeight / 2;
-				if(c == ' ') {
-					gc.fillRectangle((from.x + to.x) / 2 - 1, mid, 3, 3);
-				} else if(to.x - from.x > 4) {
-					gc.drawLine(from.x + 2, mid, to.x - 3, mid);
-					gc.drawLine(to.x - 6, mid - 3, to.x - 3, mid);
-					gc.drawLine(to.x - 6, mid + 3, to.x - 3, mid);
-				}
-			}
-			int end = start + content.length();
-			String ending = line + 1 < lines ? text.getText(end, text.getOffsetAtLine(line + 1) - 1) : "";
-			String label = ending.replace("\r", "\u2190").replace("\n", "\u2193");
-			Point at = text.getLocationAtOffset(end);
-			if(!label.isEmpty() && at.x < width) {
-				gc.drawString(label, at.x + 4, y, true);
-			}
-		}
-		gc.setAlpha(255);
 	}
 
 	// Sets every line break of the file to the given ending (a single undo step).

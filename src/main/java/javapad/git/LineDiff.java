@@ -71,14 +71,21 @@ public class LineDiff {
 	}
 
 	public static List<Row> diff(String before, String after) {
+		return diff(before, after, false);
+	}
+
+	// With ignoreWhitespace, lines that differ only in whitespace count as the same (and are shown as they are on each side).
+	public static List<Row> diff(String before, String after, boolean ignoreWhitespace) {
 		List<String> a = lines(before);
 		List<String> b = lines(after);
+		List<String> ka = ignoreWhitespace ? keys(a) : a;
+		List<String> kb = ignoreWhitespace ? keys(b) : b;
 		int prefix = 0;
-		while(prefix < a.size() && prefix < b.size() && a.get(prefix).equals(b.get(prefix))) {
+		while(prefix < a.size() && prefix < b.size() && ka.get(prefix).equals(kb.get(prefix))) {
 			prefix++;
 		}
 		int suffix = 0;
-		while(suffix < a.size() - prefix && suffix < b.size() - prefix && a.get(a.size() - 1 - suffix).equals(b.get(b.size() - 1 - suffix))) {
+		while(suffix < a.size() - prefix && suffix < b.size() - prefix && ka.get(a.size() - 1 - suffix).equals(kb.get(b.size() - 1 - suffix))) {
 			suffix++;
 		}
 		List<Row> rows = new ArrayList<Row>();
@@ -87,11 +94,20 @@ public class LineDiff {
 		}
 		List<String> ma = a.subList(prefix, a.size() - suffix);
 		List<String> mb = b.subList(prefix, b.size() - suffix);
-		middle(ma, mb, rows);
+		middle(ma, mb, ka.subList(prefix, a.size() - suffix), kb.subList(prefix, b.size() - suffix), rows);
 		for(int i = suffix; i > 0; i--) {
 			rows.add(new Row(SAME, a.get(a.size() - i), b.get(b.size() - i)));
 		}
 		return rows;
+	}
+
+	// the lines with all their whitespace removed
+	static List<String> keys(List<String> lines) {
+		List<String> keys = new ArrayList<String>(lines.size());
+		for(String line : lines) {
+			keys.add(line.replaceAll("\\s+", ""));
+		}
+		return keys;
 	}
 
 	// The 0-based lines of the new text that were added or changed.
@@ -110,7 +126,7 @@ public class LineDiff {
 		return lines;
 	}
 
-	static void middle(List<String> a, List<String> b, List<Row> out) {
+	static void middle(List<String> a, List<String> b, List<String> ka, List<String> kb, List<Row> out) {
 		int n = a.size();
 		int m = b.size();
 		if(n == 0 && m == 0) {
@@ -123,7 +139,7 @@ public class LineDiff {
 		int[][] len = new int[n + 1][m + 1];
 		for(int i = n - 1; i >= 0; i--) {
 			for(int j = m - 1; j >= 0; j--) {
-				len[i][j] = a.get(i).equals(b.get(j)) ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1]);
+				len[i][j] = ka.get(i).equals(kb.get(j)) ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1]);
 			}
 		}
 		List<String> removed = new ArrayList<String>();
@@ -131,7 +147,7 @@ public class LineDiff {
 		int i = 0;
 		int j = 0;
 		while(i < n || j < m) {
-			if(i < n && j < m && a.get(i).equals(b.get(j))) {
+			if(i < n && j < m && ka.get(i).equals(kb.get(j))) {
 				block(removed, added, out);
 				removed.clear();
 				added.clear();

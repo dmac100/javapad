@@ -5,6 +5,7 @@ import javapad.ui.Theme;
 import javapad.ui.dialog.ConfirmDialog;
 import javapad.ui.editor.EditorTabs;
 import javapad.ui.editor.ReadOnlyText;
+import javapad.ui.editor.WhitespaceMarks;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +21,8 @@ import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Menu;
+import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableColumn;
@@ -38,6 +41,15 @@ public class CompareWindow {
 	// the runs of rows that differ, for the markers in the margins
 	private List<LineDiff.Block> blocks = new ArrayList<LineDiff.Block>();
 	private boolean syncing;
+	// the line number of each row on each side, 0 where the side has no line
+	private int[] leftNumbers = new int[0];
+	private int[] rightNumbers = new int[0];
+	private int digits = 1;
+	private boolean showWhitespace;
+	private boolean ignoreWhitespace;
+	// the two versions on show, to compare again when the whitespace option changes
+	private String before;
+	private String after;
 	private int generation;
 	private static final int MARKER_WIDTH = 4;
 
@@ -73,6 +85,7 @@ public class CompareWindow {
 		this.entries = entries;
 		this.source = source;
 		this.theme = w.theme;
+		this.showWhitespace = theme.showWhitespace;
 		shell = new Shell(parent, SWT.SHELL_TRIM);
 		shell.setText(title);
 		GridLayout layout = new GridLayout(1, false);
@@ -119,8 +132,27 @@ public class CompareWindow {
 		GridData rulerData = new GridData(SWT.FILL, SWT.FILL, false, true);
 		rulerData.widthHint = DiffRuler.WIDTH;
 		ruler.getControl().setLayoutData(rulerData);
-		left.addListener(SWT.Paint, e -> paintMarkers(left, e.gc));
-		right.addListener(SWT.Paint, e -> paintMarkers(right, e.gc));
+		left.addListener(SWT.Paint, e -> paintMarkers(left, leftNumbers, e.gc));
+		right.addListener(SWT.Paint, e -> paintMarkers(right, rightNumbers, e.gc));
+		Menu menu = new Menu(shell, SWT.POP_UP);
+		MenuItem whitespace = new MenuItem(menu, SWT.CHECK);
+		whitespace.setText("Show Whitespace");
+		whitespace.setSelection(showWhitespace);
+		whitespace.addListener(SWT.Selection, e -> {
+			showWhitespace = whitespace.getSelection();
+			left.redraw();
+			right.redraw();
+		});
+		MenuItem ignore = new MenuItem(menu, SWT.CHECK);
+		ignore.setText("Ignore Whitespace");
+		ignore.addListener(SWT.Selection, e -> {
+			ignoreWhitespace = ignore.getSelection();
+			if(before != null) {
+				show(before, after, true);
+			}
+		});
+		left.setMenu(menu);
+		right.setMenu(menu);
 		left.addListener(SWT.Paint, e -> follow(left, right));
 		right.addListener(SWT.Paint, e -> follow(right, left));
 		if(list != null) {
@@ -164,10 +196,25 @@ public class CompareWindow {
 		return t;
 	}
 
-	// a bar in the left margin beside every line that differs, on both sides so the two can be matched up
-	void paintMarkers(StyledText t, GC gc) {
+	// the line numbers and whitespace, then a bar in the left margin beside every line that differs, on both sides so the two can be matched up
+	void paintMarkers(StyledText t, int[] numbers, GC gc) {
 		int height = t.getClientArea().height;
 		int lines = t.getLineCount();
+		if(showWhitespace) {
+			WhitespaceMarks.paint(t, gc, theme.foreground);
+		}
+		gc.setForeground(theme.gutter);
+		int right = MARKER_WIDTH + 4 + digits * charWidth(gc);
+		for(int row = t.getTopIndex(); row < Math.min(lines, numbers.length); row++) {
+			int y = t.getLinePixel(row);
+			if(y > height) {
+				break;
+			}
+			if(numbers[row] > 0) {
+				String number = String.valueOf(numbers[row]);
+				gc.drawString(number, right - gc.stringExtent(number).x, y, true);
+			}
+		}
 		for(LineDiff.Block block : blocks) {
 			if(block.start >= lines) {
 				break;
@@ -179,6 +226,10 @@ public class CompareWindow {
 				gc.fillRectangle(1, top, MARKER_WIDTH, bottom - top);
 			}
 		}
+	}
+
+	static int charWidth(GC gc) {
+		return gc.stringExtent("0").x;
 	}
 
 	// scrolls both sides to a row, with a few lines above it
@@ -210,6 +261,10 @@ public class CompareWindow {
 		Entry entry = entries.get(index);
 		int mine = ++generation;
 		blocks = new ArrayList<LineDiff.Block>();
+		before = null;
+		after = null;
+		leftNumbers = new int[0];
+		rightNumbers = new int[0];
 		ruler.setBlocks(blocks, 0);
 		left.setText("Loading...");
 		right.setText("");
@@ -224,7 +279,29 @@ public class CompareWindow {
 	}
 
 	void show(String before, String after) {
-		List<LineDiff.Row> rows = LineDiff.diff(before, after);
+		show(before, after, false);
+	}
+
+	// keepScroll: stay where the view is (the whitespace option changed) instead of going to the first difference
+	void show(String before, String after, boolean keepScroll) {
+		this.before = before;
+		this.after = after;
+		int topPixel = left.getTopPixel();
+		List<LineDiff.Row> rows = LineDiff.diff(before, after, ignoreWhitespace);
+		leftNumbers = new int[rows.size()];
+		rightNumbers = new int[rows.size()];
+		int ln = 0;
+		int rn = 0;
+		for(int i = 0; i < rows.size(); i++) {
+			leftNumbers[i] = rows.get(i).left == null ? 0 : ++ln;
+			rightNumbers[i] = rows.get(i).right == null ? 0 : ++rn;
+		}
+		digits = String.valueOf(Math.max(ln, rn)).length();
+		GC gc = new GC(left);
+		int margin = MARKER_WIDTH + 4 + digits * charWidth(gc) + 6;
+		gc.dispose();
+		left.setLeftMargin(margin);
+		right.setLeftMargin(margin);
 		StringBuilder l = new StringBuilder();
 		StringBuilder r = new StringBuilder();
 		for(int i = 0; i < rows.size(); i++) {
@@ -255,6 +332,10 @@ public class CompareWindow {
 		}
 		blocks = LineDiff.blocks(rows);
 		ruler.setBlocks(blocks, rows.size());
-		showRow(Math.max(0, first));
+		if(keepScroll) {
+			left.setTopPixel(topPixel);
+		} else {
+			showRow(Math.max(0, first));
+		}
 	}
 }
