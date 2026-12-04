@@ -70,14 +70,26 @@ public class LineDiff {
 		return list;
 	}
 
+	static boolean endsWithNewline(String text) {
+		return text.endsWith("\n") || text.endsWith("\r");
+	}
+
 	public static List<Row> diff(String before, String after) {
 		return diff(before, after, false);
 	}
 
 	// With ignoreWhitespace, lines that differ only in whitespace count as the same (and are shown as they are on each side).
 	public static List<Row> diff(String before, String after, boolean ignoreWhitespace) {
+		return diff(before, after, ignoreWhitespace, true);
+	}
+
+	// With showFinalNewline, a final newline on only one side shows as an extra empty line there.
+	static List<Row> diff(String before, String after, boolean ignoreWhitespace, boolean showFinalNewline) {
 		List<String> a = lines(before);
 		List<String> b = lines(after);
+		if(showFinalNewline && !before.isEmpty() && !after.isEmpty() && endsWithNewline(before) != endsWithNewline(after)) {
+			(endsWithNewline(before) ? a : b).add("");
+		}
 		List<String> ka = ignoreWhitespace ? keys(a) : a;
 		List<String> kb = ignoreWhitespace ? keys(b) : b;
 		int prefix = 0;
@@ -114,7 +126,7 @@ public class LineDiff {
 	public static Set<Integer> changedLines(String before, String after) {
 		Set<Integer> lines = new HashSet<Integer>();
 		int line = 0;
-		for(Row row : diff(before, after)) {
+		for(Row row : diff(before, after, false, false)) {
 			if(row.kind == REMOVED) {
 				continue;
 			}

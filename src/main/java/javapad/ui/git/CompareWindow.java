@@ -43,6 +43,8 @@ public class CompareWindow {
 	// the runs of rows that differ, for the markers in the margins
 	private List<LineDiff.Block> blocks = new ArrayList<LineDiff.Block>();
 	private boolean syncing;
+	private final int[] leftSeen = new int[2];
+	private final int[] rightSeen = new int[2];
 	// the side the context menu was opened on
 	private StyledText menuTarget;
 	// the line number of each row on each side, 0 where the side has no line
@@ -291,17 +293,27 @@ public class CompareWindow {
 		right.redraw();
 	}
 
-	// keeps the other side at the same scroll position
+	// Keeps the other side at the same scroll position. Only a side that moved by itself drives the other, so a side that
+	// can't reach the position (a different scrollbar height) doesn't pull the first one back.
 	void follow(StyledText from, StyledText to) {
 		if(syncing) {
 			return;
 		}
-		if(to.getTopPixel() != from.getTopPixel() || to.getHorizontalPixel() != from.getHorizontalPixel()) {
-			syncing = true;
-			to.setTopPixel(from.getTopPixel());
-			to.setHorizontalPixel(from.getHorizontalPixel());
-			syncing = false;
+		int[] seen = from == left ? leftSeen : rightSeen;
+		int[] other = from == left ? rightSeen : leftSeen;
+		int top = from.getTopPixel();
+		int x = from.getHorizontalPixel();
+		if(seen[0] == top && seen[1] == x) {
+			return;
 		}
+		seen[0] = top;
+		seen[1] = x;
+		syncing = true;
+		to.setTopPixel(top);
+		to.setHorizontalPixel(x);
+		syncing = false;
+		other[0] = to.getTopPixel();
+		other[1] = to.getHorizontalPixel();
 	}
 
 	void load(int index) {

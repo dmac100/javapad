@@ -51,8 +51,9 @@ public class LineDiffTest {
 	}
 
 	@Test
-	public void aMissingFinalNewlineIsNotALine() {
-		assertEquals("==", kinds(LineDiff.diff("a\nb", "a\nb\n")));
+	public void aFinalNewlineIsADifference() {
+		assertEquals("==+", kinds(LineDiff.diff("a\nb", "a\nb\n")));
+		assertEquals("==-", kinds(LineDiff.diff("a\nb\n", "a\nb")));
 		assertEquals("=~", kinds(LineDiff.diff("a\r\nb\r\n", "a\nc\n")));
 	}
 

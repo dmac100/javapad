@@ -206,6 +206,9 @@ public class MainWindow {
 		bottomTabs.show(consoleTab);
 		horizontal.setWeights(new int[] {24, 76});
 		vertical.setWeights(new int[] {60, 40});
+		windowControls(left, SIDE);
+		windowControls(bottom, BOTTOM);
+		editors.setWindowControls(controls(EDITOR));
 		run = new RunController(display, shell, editors, console, problemsPane, junitPane, assist, bottomTabs, consoleTab, problemsTab, junitTab, () -> currentFile(), () -> refreshSources(), m -> error(m));
 		importActions = new ImportActions(shell, assist, () -> project);
 		refactorActions = new RefactorActions(shell, assist);
@@ -239,6 +242,103 @@ public class MainWindow {
 		applyTheme();
 	}
 
+	public static final String SIDE = "side";
+	public static final String EDITOR = "editor";
+	public static final String BOTTOM = "bottom";
+	private static final int COLLAPSED_WIDTH = 34;
+	private String layoutArea;
+	private boolean layoutMaximized;
+	private int[] savedHorizontal;
+	private int[] savedVertical;
+
+	private void windowControls(CTabFolder folder, String area) {
+		folder.setMaximizeVisible(true);
+		folder.setMinimizeVisible(true);
+		EditorTabs.styleButtons(folder);
+		folder.addCTabFolder2Listener(controls(area));
+	}
+
+	private org.eclipse.swt.custom.CTabFolder2Adapter controls(String area) {
+		return new org.eclipse.swt.custom.CTabFolder2Adapter() {
+			public void maximize(org.eclipse.swt.custom.CTabFolderEvent e) {
+				maximizeArea(area);
+			}
+
+			public void minimize(org.eclipse.swt.custom.CTabFolderEvent e) {
+				minimizeArea(area);
+			}
+
+			public void restore(org.eclipse.swt.custom.CTabFolderEvent e) {
+				restoreLayout();
+			}
+		};
+	}
+
+	// Gives one of the views (SIDE, EDITOR or BOTTOM) the whole window; the others are hidden.
+	public void maximizeArea(String area) {
+		restoreLayout();
+		saveWeights();
+		layoutArea = area;
+		layoutMaximized = true;
+		if(area.equals(SIDE)) {
+			horizontal.setMaximizedControl(left);
+		} else {
+			horizontal.setMaximizedControl(vertical);
+			vertical.setMaximizedControl(area.equals(EDITOR) ? editors.getControl() : bottom);
+		}
+		showLayoutState();
+	}
+
+	// Shrinks one of the views to its tab strip, so the others get its space.
+	public void minimizeArea(String area) {
+		restoreLayout();
+		saveWeights();
+		layoutArea = area;
+		layoutMaximized = false;
+		if(area.equals(SIDE)) {
+			collapse(horizontal, 0, COLLAPSED_WIDTH, horizontal.getClientArea().width);
+		} else {
+			boolean editor = area.equals(EDITOR);
+			int tab = (editor ? editors.folders().get(0) : bottom).getTabHeight() + 8;
+			collapse(vertical, editor ? 0 : 1, tab, vertical.getClientArea().height);
+		}
+		showLayoutState();
+	}
+
+	public void restoreLayout() {
+		horizontal.setMaximizedControl(null);
+		vertical.setMaximizedControl(null);
+		if(layoutArea != null && savedHorizontal != null) {
+			horizontal.setWeights(savedHorizontal);
+			vertical.setWeights(savedVertical);
+		}
+		layoutArea = null;
+		showLayoutState();
+	}
+
+	private void saveWeights() {
+		savedHorizontal = horizontal.getWeights();
+		savedVertical = vertical.getWeights();
+	}
+
+	private static void collapse(SashForm form, int index, int pixels, int total) {
+		int small = Math.max(1, Math.min(500, 1000 * pixels / Math.max(1, total)));
+		int[] weights = {1000 - small, 1000 - small};
+		weights[index] = small;
+		form.setWeights(weights);
+	}
+
+	private void showLayoutState() {
+		boolean max = layoutArea != null && layoutMaximized;
+		boolean min = layoutArea != null && !layoutMaximized;
+		left.setMaximized(max && SIDE.equals(layoutArea));
+		left.setMinimized(min && SIDE.equals(layoutArea));
+		bottom.setMaximized(max && BOTTOM.equals(layoutArea));
+		bottom.setMinimized(min && BOTTOM.equals(layoutArea));
+		editors.showWindowState(max && EDITOR.equals(layoutArea), min && EDITOR.equals(layoutArea));
+		shell.layout(true, true);
+	}
+
 	public Shell getShell() {
 		return shell;
 	}
@@ -251,6 +351,7 @@ public class MainWindow {
 			f.setForeground(theme.foreground);
 			f.setSelectionBackground(f == left ? theme.sidebar : theme.background);
 			f.setSelectionForeground(f == left ? theme.sidebarText : theme.foreground);
+			EditorTabs.styleButtons(f);
 		}
 		EditorTabs.styleSash(horizontal);
 		EditorTabs.styleSash(vertical);

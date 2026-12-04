@@ -134,6 +134,13 @@ public class MenuBuilder {
 			darkItem.setSelection(!darkItem.getSelection());
 			w.setDark(darkItem.getSelection());
 		});
+		menuItem(view, "Maximize Editor", 0, () -> w.maximizeArea(MainWindow.EDITOR));
+		menuItem(view, "Maximize Side View", 0, () -> w.maximizeArea(MainWindow.SIDE));
+		menuItem(view, "Maximize Bottom View", 0, () -> w.maximizeArea(MainWindow.BOTTOM));
+		menuItem(view, "Minimize Side View", 0, () -> w.minimizeArea(MainWindow.SIDE));
+		menuItem(view, "Minimize Bottom View", 0, () -> w.minimizeArea(MainWindow.BOTTOM));
+		menuItem(view, "Restore Layout", 0, () -> w.restoreLayout());
+		new MenuItem(view, SWT.SEPARATOR);
 		MenuItem toolbarItem = new MenuItem(view, SWT.CHECK);
 		toolbarItem.setText("Show Toolbar");
 		toolbarItem.setSelection(w.toolbarShown());

@@ -18,6 +18,7 @@ import javapad.lang.Navigator;
 import javapad.lang.Occurrences;
 import javapad.model.Problem;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.custom.CTabFolder2Adapter;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabFolderEvent;
@@ -44,6 +45,57 @@ public class EditorTabs implements TabDrag.Host {
 	private Consumer<List<Problem>> problemsHook;
 	private Consumer<EditorTab> activeHook;
 
+	private org.eclipse.swt.custom.CTabFolder2Listener windowControls;
+
+	// shows maximize and minimize buttons on every editor folder (also those made later)
+	public void setWindowControls(org.eclipse.swt.custom.CTabFolder2Listener listener) {
+		windowControls = listener;
+		for(CTabFolder folder : folders()) {
+			addWindowControls(folder);
+		}
+	}
+
+	// The maximize, minimize and chevron buttons are native tool bars inside the folder, which GTK paints with the theme's own
+	// background (a colour or a gradient) that setBackground doesn't override; CSS does. Each gets the colour of the tab strip,
+	// now and whenever it is (re)created or the colours change.
+	public static void styleButtons(CTabFolder folder) {
+		Runnable restyle = () -> {
+			Color color = folder.getBackground();
+			for(Control c : folder.getChildren()) {
+				if(c instanceof org.eclipse.swt.widgets.ToolBar && !color.equals(c.getData("buttonColor"))) {
+					c.setData("buttonColor", color);
+					c.setBackground(color);
+					c.setForeground(folder.getForeground());
+					String hex = String.format("#%02x%02x%02x", color.getRed(), color.getGreen(), color.getBlue());
+					c.setData("org.eclipse.swt.internal.gtk.css", "* { background-color: " + hex + "; background-image: none; border-image: none; box-shadow: none; border-color: " + hex + "; }");
+					c.getDisplay().setData("org.eclipse.swt.internal.gtk.refreshCSS", c);
+				}
+			}
+		};
+		restyle.run();
+		if(folder.getData("buttonStyle") == null) {
+			folder.setData("buttonStyle", Boolean.TRUE);
+			folder.addListener(SWT.Paint, e -> restyle.run());
+		}
+	}
+
+	private void addWindowControls(CTabFolder folder) {
+		if(windowControls != null) {
+			styleButtons(folder);
+			folder.setMaximizeVisible(true);
+			folder.setMinimizeVisible(true);
+			folder.addCTabFolder2Listener(windowControls);
+		}
+	}
+
+	// shows the state of the area on the buttons of every folder
+	public void showWindowState(boolean maximized, boolean minimized) {
+		for(CTabFolder folder : folders()) {
+			folder.setMaximized(maximized);
+			folder.setMinimized(minimized);
+		}
+	}
+
 	public EditorTabs(Composite parent, Theme theme) {
 		this.theme = theme;
 		this.shell = parent.getShell();
@@ -55,7 +107,8 @@ public class EditorTabs implements TabDrag.Host {
 
 	CTabFolder newFolder(Composite parent) {
 		CTabFolder folder = new CTabFolder(parent, SWT.BORDER);
-		folder.setTabHeight(folder.getTabHeight() + 3);
+		addWindowControls(folder);
+		// no fixed tab height: SWT then draws the maximize and minimize buttons tiny
 		styleFolder(folder, theme);
 		folder.addCTabFolder2Listener(new CTabFolder2Adapter() {
 			public void close(CTabFolderEvent e) {
@@ -79,6 +132,7 @@ public class EditorTabs implements TabDrag.Host {
 		folder.setForeground(theme.foreground);
 		folder.setSelectionBackground(theme.background);
 		folder.setSelectionForeground(theme.foreground);
+		styleButtons(folder);
 		if(folder.getParent() instanceof SashForm) {
 			styleSash((SashForm)folder.getParent());
 		}
