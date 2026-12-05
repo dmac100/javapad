@@ -121,6 +121,26 @@ public class LibrarySourceTest {
 	}
 
 	@Test
+	public void versionedOpenJdkSourcePackageIsFound() throws IOException {
+		File home = temp.newFolder("jdk");
+		File sourceHome = temp.newFolder("openjdk-25", "lib");
+		File zip = new File(sourceHome, "src.zip");
+		zipSources(zip, "java.base/lib/Tool.java");
+		List<File> sources = LibrarySource.jdkSources(home, 25);
+		assertTrue(sources.contains(zip));
+		assertFalse(LibrarySource.jdkSources(home, 21).contains(zip));
+		String text = LibrarySource.read(zip, "java.base", "lib/Tool.java");
+		LibrarySource.Ref ref = new LibrarySource.Ref();
+		ref.classes.add("Tool");
+		ref.member = "show";
+		ref.method = true;
+		ref.parameters.add("int");
+		int[] location = LibrarySource.locate(text, ref);
+		assertNotNull(location);
+		assertEquals("public String show(int a) {", text.split("\n")[location[0] - 1].trim());
+	}
+
+	@Test
 	public void writtenTypesAreMatchedByTheirSimpleNames() {
 		java.util.Set<String> variables = java.util.Collections.singleton("E");
 		assertTrue(LibrarySource.sameType("java.util.Map<String, List<E>>", "java.util.Map", variables));

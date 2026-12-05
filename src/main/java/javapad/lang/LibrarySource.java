@@ -202,9 +202,7 @@ public class LibrarySource {
 	static List<File> sourcesFor(EclipseProject project, File container) {
 		List<File> found = new ArrayList<File>();
 		if(container == null) {
-			File home = new File(System.getProperty("java.home"));
-			found.add(new File(home, "lib/src.zip"));
-			found.add(new File(home, "src.zip"));
+			found.addAll(jdkSources(new File(System.getProperty("java.home")), Runtime.version().feature()));
 		} else {
 			File attached = project.sourceAttachments.get(container);
 			if(attached != null) {
@@ -220,6 +218,38 @@ public class LibrarySource {
 			found.add(container);
 		}
 		found.removeIf(f -> !f.exists());
+		return found;
+	}
+
+	// Some OpenJDK packages put sources in a versioned sibling of the JDK, rather than in the JDK itself.
+	static List<File> jdkSources(File home, int feature) {
+		List<File> found = new ArrayList<File>();
+		List<File> homes = new ArrayList<File>();
+		homes.add(home);
+		try {
+			File real = home.getCanonicalFile();
+			if(!homes.contains(real)) {
+				homes.add(real);
+			}
+		} catch(IOException e) {
+			// The paths based on java.home are still worth trying.
+		}
+		for(File dir : homes) {
+			found.add(new File(dir, "lib/src.zip"));
+			found.add(new File(dir, "src.zip"));
+			// Older JDKs may report the embedded JRE as java.home.
+			if(dir.getName().equals("jre") && dir.getParentFile() != null) {
+				found.add(new File(dir.getParentFile(), "lib/src.zip"));
+				found.add(new File(dir.getParentFile(), "src.zip"));
+			}
+			File parent = dir.getParentFile();
+			if(parent != null) {
+				File sourceHome = new File(parent, "openjdk-" + feature);
+				found.add(new File(sourceHome, "src.zip"));
+				found.add(new File(sourceHome, "lib/src.zip"));
+			}
+		}
+		found.removeIf(f -> !f.isFile());
 		return found;
 	}
 
