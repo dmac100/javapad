@@ -274,6 +274,14 @@ public class MainWindow {
 		};
 	}
 
+	public void toggleEditorMaximized() {
+		if(layoutMaximized && EDITOR.equals(layoutArea)) {
+			restoreLayout();
+		} else {
+			maximizeArea(EDITOR);
+		}
+	}
+
 	// Gives one of the views (SIDE, EDITOR or BOTTOM) the whole window; the others are hidden.
 	public void maximizeArea(String area) {
 		restoreLayout();

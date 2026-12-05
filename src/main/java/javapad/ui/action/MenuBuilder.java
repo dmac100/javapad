@@ -136,7 +136,7 @@ public class MenuBuilder {
 			darkItem.setSelection(!darkItem.getSelection());
 			w.setDark(darkItem.getSelection());
 		});
-		menuItem(view, "Maximize Editor", 0, () -> w.maximizeArea(MainWindow.EDITOR));
+		menuItem(view, "Maximize / Restore Editor", SWT.MOD1 | 'M', () -> w.toggleEditorMaximized());
 		menuItem(view, "Maximize Side View", 0, () -> w.maximizeArea(MainWindow.SIDE));
 		menuItem(view, "Maximize Bottom View", 0, () -> w.maximizeArea(MainWindow.BOTTOM));
 		menuItem(view, "Minimize Side View", 0, () -> w.minimizeArea(MainWindow.SIDE));

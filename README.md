@@ -42,6 +42,7 @@ Without Maven: put the jars in `lib/` on the class path, compile `src/main/java`
 | Keys | Action |
 | --- | --- |
 | Ctrl+3 | Run command |
+| Ctrl+M | Maximize the editor pane / restore the split layout |
 | Ctrl+O | Go to a method in the current file |
 | Ctrl+Alt+O | Open project |
 | Ctrl+Shift+R | Open file by name |
