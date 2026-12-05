@@ -39,11 +39,13 @@ import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Listener;
 
 public class CodeEditor {
 	private final Composite frame;
 	private final StyledText text;
 	private final OverviewRuler ruler;
+	private final Minimap minimap;
 	private final Theme theme;
 	private final JavaLexer lexer;
 	private final List<Integer> lineStates = new ArrayList<Integer>();
@@ -60,6 +62,8 @@ public class CodeEditor {
 	private int changeRequest;
 	private int bulletDigits;
 	private boolean replaying;
+	private int[] cursorsBeforeKey;
+	private Edit lastCursorEdit;
 	private Runnable modifyHook;
 	private Runnable compileHook;
 	private final Completion completion;
@@ -127,6 +131,8 @@ public class CodeEditor {
 		int start;
 		String oldText;
 		String newText;
+		int[] cursorsBefore;
+		int[] cursorsAfter;
 	}
 
 	// java: full syntax colouring; otherwise only numbers and quoted text are coloured
@@ -135,7 +141,7 @@ public class CodeEditor {
 		this.java = java;
 		lexer = new JavaLexer(java);
 		frame = new Composite(parent, SWT.NONE);
-		GridLayout layout = new GridLayout(2, false);
+		GridLayout layout = new GridLayout(3, false);
 		layout.marginWidth = 0;
 		layout.marginHeight = 0;
 		layout.horizontalSpacing = 0;
@@ -151,6 +157,7 @@ public class CodeEditor {
 		GridData rulerData = new GridData(SWT.FILL, SWT.FILL, false, true);
 		rulerData.widthHint = OverviewRuler.WIDTH;
 		ruler.getControl().setLayoutData(rulerData);
+		minimap = new Minimap(frame, text, theme, java, line -> line < lineStates.size() ? lineStates.get(line) : JavaLexer.STATE_NORMAL);
 		text.addListener(SWT.Paint, e -> {
 			paintWhitespace(e.gc);
 			if(blame != null) {
@@ -171,11 +178,13 @@ public class CodeEditor {
 		completion = new Completion(text);
 		edits = new LineEdits(text);
 		text.addTraverseListener(e -> {
-			if(e.detail == SWT.TRAVERSE_TAB_PREVIOUS || e.detail == SWT.TRAVERSE_TAB_NEXT) {
+			if(e.detail == SWT.TRAVERSE_TAB_PREVIOUS || e.detail == SWT.TRAVERSE_TAB_NEXT ||
+					e.detail == SWT.TRAVERSE_ESCAPE && text.getSelectionRanges().length > 2) {
 				e.doit = false;
 			}
 		});
 		text.addVerifyKeyListener(e -> keyPressed(e));
+		text.addListener(SWT.KeyDown, e -> finishMultiEdit());
 		popup = new CompletionPopup(text, theme, p -> acceptProposal(p));
 		text.addCaretListener(e -> {
 			updateBracket();
@@ -187,6 +196,15 @@ public class CodeEditor {
 			renaming.focusedOut();
 		});
 		text.addListener(SWT.MouseDown, e -> controlClick(e));
+		// StyledText handles additive clicks itself, before widget mouse listeners run.
+		Listener addCursor = e -> {
+			if(e.widget == text && e.button == 1 && e.stateMask == SWT.CTRL && !renaming.active()) {
+				e.stateMask = SWT.MOD3;
+				completionGeneration++;
+			}
+		};
+		text.getDisplay().addFilter(SWT.MouseDown, addCursor);
+		text.addDisposeListener(e -> text.getDisplay().removeFilter(SWT.MouseDown, addCursor));
 		text.addListener(SWT.MouseDown, e -> popup.close());
 		text.addListener(SWT.Dispose, e -> popup.dispose());
 		text.addListener(SWT.MouseMove, e -> mouseMoved(e.x, e.y));
@@ -323,6 +341,7 @@ public class CodeEditor {
 	}
 
 	public void restyle() {
+		minimap.invalidate();
 		text.setFont(theme.font);
 		text.setBackground(theme.background);
 		text.setForeground(theme.foreground);
@@ -439,6 +458,11 @@ public class CodeEditor {
 		text.redraw();
 	}
 
+	public void showMinimap(boolean shown) {
+		minimap.setShown(shown);
+		frame.layout();
+	}
+
 	// Sets the text the file has in the last commit (null if it has none) and marks the lines that differ from it.
 	public void setBaseline(String text) {
 		baseline = text;
@@ -534,6 +558,11 @@ public class CodeEditor {
 
 	// Selects the next larger piece of code around the selection: word, expression, statement, block, method, class, file.
 	public void expandSelection() {
+		int[] ranges = text.getSelectionRanges();
+		if(ranges.length > 2) {
+			edits.atEachCursor(ranges, this::expandSelection);
+			return;
+		}
 		Point sel = text.getSelection();
 		if(!sel.equals(grownTo)) {
 			grownFrom.clear();
@@ -548,6 +577,11 @@ public class CodeEditor {
 
 	// Undoes the last expandSelection, or picks the largest piece of code inside the selection around the caret.
 	public void shrinkSelection() {
+		int[] ranges = text.getSelectionRanges();
+		if(ranges.length > 2) {
+			edits.atEachCursor(ranges, this::shrinkSelection);
+			return;
+		}
 		Point sel = text.getSelection();
 		if(sel.x == sel.y) {
 			return;
@@ -768,6 +802,7 @@ public class CodeEditor {
 	}
 
 	void modified(ExtendedModifyEvent e) {
+		minimap.invalidate();
 		codeMask = null;
 		occurrenceRequest++;
 		occurrences = new ArrayList<int[]>();
@@ -796,7 +831,9 @@ public class CodeEditor {
 				renaming.finishBefore(e);
 			}
 			record(e);
-			autoTrigger(e);
+			if(cursorsBeforeKey == null) {
+				autoTrigger(e);
+			}
 		}
 		if(modifyHook != null) {
 			modifyHook.run();
@@ -835,10 +872,18 @@ public class CodeEditor {
 		edit.start = e.start;
 		edit.oldText = e.replacedText;
 		edit.newText = text.getTextRange(e.start, e.length);
+		if(cursorsBeforeKey != null && edit.oldText.equals(edit.newText)) {
+			return;
+		}
 		redo.clear();
-		if(!undo.isEmpty()) {
+		if(cursorsBeforeKey != null) {
+			if(lastCursorEdit == null) {
+				edit.cursorsBefore = cursorsBeforeKey;
+			}
+			lastCursorEdit = edit;
+		} else if(!undo.isEmpty()) {
 			Edit prev = undo.get(undo.size() - 1);
-			boolean typing = prev.oldText.isEmpty() && edit.oldText.isEmpty() && edit.newText.length() == 1;
+			boolean typing = prev.cursorsAfter == null && prev.oldText.isEmpty() && edit.oldText.isEmpty() && edit.newText.length() == 1;
 			if(typing && edit.start == prev.start + prev.newText.length() && Character.isLetterOrDigit(edit.newText.charAt(0))) {
 				prev.newText = prev.newText + edit.newText;
 				return;
@@ -875,28 +920,115 @@ public class CodeEditor {
 		undo.add(edit);
 	}
 
-	public void undo() {
-		if(undo.isEmpty() || isReadOnly()) {
+	private void finishMultiEdit() {
+		if(lastCursorEdit != null) {
+			lastCursorEdit.cursorsAfter = directedRanges(text.getSelectionRanges());
+		}
+		lastCursorEdit = null;
+		cursorsBeforeKey = null;
+	}
+
+	// SWT reports positive lengths even when Shift moved the carets backwards.
+	private int[] directedRanges(int[] ranges) {
+		int[] result = ranges.clone();
+		if(ranges[1] > 0 && text.getCaretOffset() == ranges[0]) {
+			for(int i = 0; i < ranges.length; i += 2) {
+				result[i] += result[i + 1];
+				result[i + 1] = -result[i + 1];
+			}
+		}
+		return result;
+	}
+
+	public void addCursorsVertically(boolean above) {
+		if(renaming.active()) {
 			return;
 		}
-		Edit edit = undo.remove(undo.size() - 1);
-		replaying = true;
-		change(edit.start, edit.newText.length(), edit.oldText);
-		replaying = false;
-		caretTo(edit.start + edit.oldText.length());
-		redo.add(edit);
+		popup.close();
+		completionGeneration++;
+		int[] original = directedRanges(text.getSelectionRanges());
+		int[] combined = Arrays.copyOf(original, original.length * 2);
+		int count = original.length;
+		int boundary = above ? 0 : text.getLineCount() - 1;
+		text.setRedraw(false);
+		try {
+			// Use ordinary vertical movement for the visual column (including tabs).
+			// Move the outermost cursor last so repeated presses scroll it into view.
+			for(int i = 0; i < original.length; i += 2) {
+				int index = above ? original.length - 2 - i : i;
+				int caret = original[index] + original[index + 1];
+				if(text.getLineAtOffset(caret) != boundary) {
+					text.setSelectionRange(caret, 0);
+					text.invokeAction(above ? ST.LINE_UP : ST.LINE_DOWN);
+					combined[count] = text.getCaretOffset();
+					count += 2;
+				}
+			}
+			if(count > original.length) {
+				// StyledText merges coincident cursors when installing the ranges.
+				text.setSelectionRanges(Arrays.copyOf(combined, count));
+				selectionChanged();
+			}
+		} finally {
+			text.setRedraw(true);
+		}
+	}
+
+	void clipboardEdit(boolean paste) {
+		if(isReadOnly()) {
+			return;
+		}
+		int[] ranges = text.getSelectionRanges();
+		if(ranges.length > 2) {
+			cursorsBeforeKey = directedRanges(ranges);
+		}
+		try {
+			if(!paste) {
+				text.cut();
+			} else if(ranges.length > 2) {
+				edits.atEachCursor(ranges, text::paste);
+			} else {
+				text.paste();
+			}
+		} finally {
+			finishMultiEdit();
+		}
+	}
+
+	public void undo() {
+		replay(undo, redo, false);
 	}
 
 	public void redo() {
-		if(redo.isEmpty()) {
+		replay(redo, undo, true);
+	}
+
+	private void replay(List<Edit> from, List<Edit> to, boolean forward) {
+		if(from.isEmpty() || isReadOnly()) {
 			return;
 		}
-		Edit edit = redo.remove(redo.size() - 1);
+		Edit edit = from.get(from.size() - 1);
+		boolean group = (forward ? edit.cursorsBefore : edit.cursorsAfter) != null;
+		int[] ranges;
 		replaying = true;
-		change(edit.start, edit.oldText.length(), edit.newText);
-		replaying = false;
-		caretTo(edit.start + edit.newText.length());
-		undo.add(edit);
+		try {
+			do {
+				edit = from.get(from.size() - 1);
+				String replacement = forward ? edit.newText : edit.oldText;
+				change(edit.start, forward ? edit.oldText.length() : edit.newText.length(), replacement);
+				to.add(from.remove(from.size() - 1));
+				ranges = forward ? edit.cursorsAfter : edit.cursorsBefore;
+				if(!group) {
+					caretTo(edit.start + replacement.length());
+				}
+			} while(group && ranges == null);
+			if(group) {
+				text.setSelectionRanges(ranges);
+				text.showSelection();
+			}
+		} finally {
+			replaying = false;
+		}
 	}
 
 	// For library sources and bytecode: the text can be read, selected and copied, but not changed.
@@ -914,6 +1046,9 @@ public class CodeEditor {
 	public void beginRename(int start, int end, List<int[]> uses) {
 		if(isReadOnly() || text.isDisposed()) {
 			return;
+		}
+		if(text.getSelectionRanges().length > 2) {
+			text.setSelection(start, end);
 		}
 		renaming.begin(start, end, uses);
 		text.setFocus();
@@ -1039,9 +1174,9 @@ public class CodeEditor {
 		this.navigation = navigation;
 	}
 
-	// Ctrl+click opens the declaration, Ctrl+Alt+click the implementation (Eclipse).
+	// Ctrl+Alt+click opens the implementation; F3 opens the declaration.
 	void controlClick(Event e) {
-		if(navigation == null || e.button != 1 || (e.stateMask & SWT.MOD1) == 0 || (e.stateMask & SWT.SHIFT) != 0) {
+		if(navigation == null || e.button != 1 || e.stateMask != (SWT.MOD1 | SWT.ALT)) {
 			return;
 		}
 		int offset;
@@ -1051,16 +1186,15 @@ public class CodeEditor {
 			return;
 		}
 		String content = text.getText();
+		if(offset < 0) {
+			return;
+		}
 		boolean onWord = (offset < content.length() && Character.isJavaIdentifierPart(content.charAt(offset))) || (offset > 0 && Character.isJavaIdentifierPart(content.charAt(offset - 1)));
 		if(!onWord) {
 			return;
 		}
 		text.setCaretOffset(offset);
-		if((e.stateMask & SWT.ALT) != 0) {
-			navigation.implementation(offset);
-		} else {
-			navigation.declaration(offset);
-		}
+		navigation.implementation(offset);
 	}
 
 	public void setAssist(Assist assist) {
@@ -1073,7 +1207,7 @@ public class CodeEditor {
 
 	// Asks the assist for proposals at the caret; manual (Ctrl+Space) inserts directly when there is only one.
 	public void triggerCompletion(boolean manual) {
-		if(assist == null || text.isDisposed()) {
+		if(assist == null || text.isDisposed() || text.getSelectionRanges().length > 2) {
 			return;
 		}
 		String content = text.getText();
@@ -1127,6 +1261,11 @@ public class CodeEditor {
 		if(renaming.handleKey(e)) {
 			return;
 		}
+		if(e.stateMask == (SWT.CTRL | SWT.SHIFT) && (e.keyCode == SWT.ARROW_UP || e.keyCode == SWT.ARROW_DOWN)) {
+			e.doit = false;
+			addCursorsVertically(e.keyCode == SWT.ARROW_UP);
+			return;
+		}
 		if((e.stateMask & SWT.ALT) != 0 && e.keyCode == SWT.ARROW_LEFT) {
 			e.doit = false;
 			if(navigation != null) {
@@ -1145,6 +1284,20 @@ public class CodeEditor {
 			e.doit = false;
 			return;
 		}
+		int[] ranges = text.getSelectionRanges();
+		if(ranges.length > 2) {
+			if(e.keyCode == SWT.ESC) {
+				e.doit = false;
+				text.setSelection(text.getCaretOffset());
+				return;
+			}
+			// Capture native edits as well as JavaPad commands as one undo step.
+			cursorsBeforeKey = directedRanges(ranges);
+			if(multiKey(e, ctrl, shift, ranges)) {
+				e.doit = false;
+				return;
+			}
+		}
 		if(popup.handleKey(e) || shortcut(e, ctrl, shift)) {
 			return;
 		}
@@ -1152,6 +1305,59 @@ public class CodeEditor {
 			return;
 		}
 		typed(e, shift);
+	}
+
+	private boolean multiKey(VerifyEvent e, boolean ctrl, boolean shift, int[] ranges) {
+		if(ctrl && e.keyCode == 'd') {
+			edits.deleteLines(ranges);
+		} else if(!ctrl && (e.stateMask & SWT.ALT) != 0 && !shift &&
+				(e.keyCode == SWT.ARROW_UP || e.keyCode == SWT.ARROW_DOWN)) {
+			edits.moveLines(ranges, e.keyCode == SWT.ARROW_UP);
+		} else if(!ctrl && (e.keyCode == SWT.TAB || e.character == '\t')) {
+			if(shift || text.getSelectionCount() > 0) {
+				edits.shiftLines(ranges, shift);
+			} else {
+				edits.atEachCursor(ranges, () -> {
+					if(completion.canComplete()) {
+						completion.complete();
+					} else {
+						insertAtSelection("\t");
+					}
+				});
+			}
+		} else if(!ctrl && (e.character == '\r' || e.character == '\n')) {
+			edits.atEachCursor(ranges, edits::newline);
+		} else if(!ctrl && e.character == '}') {
+			if(!isReadOnly()) {
+				edits.atEachCursor(ranges, () -> {
+					if(!closingBrace()) {
+						insertAtSelection("}");
+					}
+				});
+			}
+		} else if(!ctrl && e.keyCode == SWT.HOME) {
+			edits.atEachCursor(ranges, () -> edits.smartHome(shift));
+		} else if((ctrl && e.keyCode == 'v') || (shift && e.keyCode == SWT.INSERT)) {
+			clipboardEdit(true);
+		} else if(e.keyCode == SWT.BS || e.keyCode == SWT.DEL) {
+			int action = text.getKeyBinding(e.keyCode | e.stateMask);
+			if(action != ST.DELETE_NEXT && action != ST.DELETE_PREVIOUS &&
+					action != ST.DELETE_WORD_NEXT && action != ST.DELETE_WORD_PREVIOUS) {
+				return false;
+			}
+			if(!isReadOnly()) {
+				edits.deleteAtCursors(ranges, action);
+			}
+		} else {
+			return false;
+		}
+		return true;
+	}
+
+	private void insertAtSelection(String value) {
+		Point range = text.getSelectionRange();
+		text.replaceTextRange(range.x, range.y, value);
+		text.setCaretOffset(range.x + value.length());
 	}
 
 	// the keys the editor itself would change the text with
@@ -1227,7 +1433,7 @@ public class CodeEditor {
 			edits.moveLines(false);
 			return true;
 		}
-		if(e.keyCode == SWT.HOME && (shift || e.stateMask == 0)) {
+		if(e.keyCode == SWT.HOME && !ctrl && (shift || e.stateMask == 0)) {
 			e.doit = false;
 			edits.smartHome(shift);
 			return true;
@@ -1252,18 +1458,22 @@ public class CodeEditor {
 			edits.newline();
 			return;
 		}
-		if(e.character == '}') {
-			int caret = text.getCaretOffset();
-			int line = text.getLineAtOffset(caret);
-			int lineStart = text.getOffsetAtLine(line);
-			String before = text.getText(lineStart, caret - 1 < lineStart ? lineStart : caret - 1);
-			if(caret > lineStart && before.trim().isEmpty() && text.getSelectionCount() == 0) {
-				e.doit = false;
-				String indent = Indenter.dedentOnce(before);
-				text.replaceTextRange(lineStart, caret - lineStart, indent + "}");
-				text.setCaretOffset(lineStart + indent.length() + 1);
-			}
+		if(e.character == '}' && closingBrace()) {
+			e.doit = false;
 		}
+	}
+
+	private boolean closingBrace() {
+		int caret = text.getCaretOffset();
+		int lineStart = text.getOffsetAtLine(text.getLineAtOffset(caret));
+		String before = text.getTextRange(lineStart, caret - lineStart);
+		if(before.isEmpty() || !before.trim().isEmpty() || text.getSelectionCount() != 0) {
+			return false;
+		}
+		String indent = Indenter.dedentOnce(before);
+		text.replaceTextRange(lineStart, caret - lineStart, indent + "}");
+		text.setCaretOffset(lineStart + indent.length() + 1);
+		return true;
 	}
 	// The inline rename: the identifier is edited in the text itself, every other use follows what is typed, and an
 	// outline marks the linked identifiers. It keeps its own state, apart from the editor's.

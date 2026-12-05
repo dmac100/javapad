@@ -71,6 +71,20 @@ public class Automation {
 		RunController run = window.runner();
 		if(action.equals("build")) {
 			run.build(finish);
+		} else if(action.equals("cursors")) {
+			EditorTab tab = window.editors.active();
+			if(tab != null) {
+				StyledText text = tab.editor.getControl();
+				int first = text.getLineAtOffset(text.getCaretOffset());
+				int count = Math.min(3, text.getLineCount() - first);
+				int[] ranges = new int[count * 2];
+				for(int i = 0; i < count; i++) {
+					ranges[2 * i] = text.getOffsetAtLine(first + i) + text.getLine(first + i).length();
+				}
+				text.setSelectionRanges(ranges);
+				text.setFocus();
+			}
+			finish.run();
 		} else if(action.equals("command")) {
 			command(shot);
 			finish.run();

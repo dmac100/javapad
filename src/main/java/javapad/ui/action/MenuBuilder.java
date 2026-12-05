@@ -125,6 +125,8 @@ public class MenuBuilder {
 		// Alt+Shift+Up and Alt+Shift+Down are handled by the editor itself
 		menuItem(edit, "Expand Selection", 0, () -> w.withEditor(t -> t.editor.expandSelection()));
 		menuItem(edit, "Shrink Selection", 0, () -> w.withEditor(t -> t.editor.shrinkSelection()));
+		menuItem(edit, "Add Cursors Above", 0, () -> w.withEditor(t -> t.editor.addCursorsVertically(true)));
+		menuItem(edit, "Add Cursors Below", 0, () -> w.withEditor(t -> t.editor.addCursorsVertically(false)));
 		Menu view = submenu(bar, "View");
 		MenuItem darkItem = new MenuItem(view, SWT.CHECK);
 		darkItem.setText("Dark Mode");
@@ -148,6 +150,14 @@ public class MenuBuilder {
 		commands.add("View > Show Toolbar", () -> {
 			toolbarItem.setSelection(!toolbarItem.getSelection());
 			w.showToolbar(toolbarItem.getSelection());
+		});
+		MenuItem minimapItem = new MenuItem(view, SWT.CHECK);
+		minimapItem.setText("Show Minimap");
+		minimapItem.setSelection(w.theme.showMinimap);
+		minimapItem.addListener(SWT.Selection, e -> w.showMinimap(minimapItem.getSelection()));
+		commands.add("View > Show Minimap", () -> {
+			minimapItem.setSelection(!minimapItem.getSelection());
+			w.showMinimap(minimapItem.getSelection());
 		});
 		MenuItem whitespaceItem = new MenuItem(view, SWT.CHECK);
 		whitespaceItem.setText("Show Whitespace");

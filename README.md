@@ -6,6 +6,8 @@ A small desktop editor (SWT) for Eclipse-style Java projects. It opens a project
 
 ## Features
 
+- **Minimap:** a miniature code preview at the top right of each editor shows up to 400 lines and highlights the visible lines. In longer files the preview scrolls with the editor. Click or drag to scroll. Toggle **View > Show Minimap** from the menu or Ctrl+3 command palette. The minimap replaces the vertical scrollbar while shown, and the choice is remembered across sessions.
+
 - **Editor:** syntax colouring (dark and light themes), content assist, imports, quick fixes and formatting, all based on javac's analysis of the project. Selecting an identifier highlights its other uses, and hovering over one shows its type and where it is declared. Errors and warnings are marked in the left margin and on a strip beside the scrollbar (click a mark to go to its line), and files with errors are marked in the sidebar.
 - **Refactoring:** Source > Assign Selection to Local Variable declares a variable of the right type (adding imports as needed) for the selected expression: a whole statement such as `names.stream();` becomes the declaration, and part of a statement moves to a declaration above it. With nothing selected it uses the statement at the cursor. It declines where moving the code would not compile or would change how often it runs (loop conditions, for example). Source > Rename (Alt+Shift+R) renames the identifier at the cursor, or the selected one, in place: an outline marks the other uses in the file, they follow as the new name is typed, Enter keeps it and Esc puts the old one back. Source > Add Static Import, on a call such as `Math.max(a, b)`, adds `import static java.lang.Math.max;` and removes the class name from the file's calls to it; on an unknown call such as `assertEquals(a, b)` it offers the imported and common classes that have that method.
 - **Library code:** Open Declaration and Open Implementation on something from the JDK or a jar open it in a read-only tab, at the method. The source is used when there is some: the JDK's `lib/src.zip` (some Linux distributions package it separately), the `sourcepath` attached to the jar in `.classpath`, a `-sources.jar`, `-src.jar` or `.zip` of the same kind beside the jar, or sources inside the jar itself. Otherwise the class is shown as bytecode, disassembled by `javap`. When the project also overrides a library method that has code, Open Implementation lists the library's version too. The files shown are kept in `~/.javapad/library`.
@@ -45,6 +47,8 @@ Without Maven: put the jars in `lib/` on the class path, compile `src/main/java`
 | Ctrl+Shift+R | Open file by name |
 | Ctrl+F / Ctrl+Shift+H | Find / find in files |
 | Ctrl+Space | Content assist |
+| Ctrl+click / Esc | Add a cursor / return to one cursor. Type, move, or select with Shift at all cursors together. |
+| Ctrl+Shift+Up / Down | Add a cursor one line above / below each current cursor, at the same visual column or the end of a shorter line. |
 | Ctrl+1 | Quick fix (import a missing type, or correct a package that does not match the folder) |
 | Ctrl+Shift+O / Ctrl+Shift+F | Organize imports / format |
 | Alt+Shift+Up / Alt+Shift+Down | Expand / shrink the selection to the enclosing code |

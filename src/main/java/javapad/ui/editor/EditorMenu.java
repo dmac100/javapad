@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
-import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
 
@@ -78,9 +77,9 @@ public class EditorMenu {
 		StyledText t = tab.editor.getControl();
 		boolean java = tab.file.getName().endsWith(".java");
 		Menu menu = new Menu(t);
-		MenuItem cut = contextItem(menu, "Cut\tCtrl+X", () -> t.cut());
+		MenuItem cut = contextItem(menu, "Cut\tCtrl+X", () -> tab.editor.clipboardEdit(false));
 		MenuItem copy = contextItem(menu, "Copy\tCtrl+C", () -> t.copy());
-		contextItem(menu, "Paste\tCtrl+V", () -> t.paste());
+		contextItem(menu, "Paste\tCtrl+V", () -> tab.editor.clipboardEdit(true));
 		contextItem(menu, "Select All\tCtrl+A", () -> t.selectAll());
 		contextItem(menu, "Undo\tCtrl+Z", () -> tab.editor.undo());
 		contextItem(menu, "Redo\tCtrl+Y", () -> tab.editor.redo());
@@ -110,8 +109,13 @@ public class EditorMenu {
 		t.addListener(SWT.MenuDetect, e -> {
 			try {
 				int offset = t.getOffsetAtPoint(t.toControl(e.x, e.y));
-				Point sel = t.getSelection();
-				if(offset < sel.x || offset > sel.y) {
+				int[] ranges = t.getSelectionRanges();
+				for(int i = 0; i < ranges.length; i += 2) {
+					if(offset >= ranges[i] && offset <= ranges[i] + ranges[i + 1]) {
+						return;
+					}
+				}
+				if(offset >= 0) {
 					t.setCaretOffset(offset);
 				}
 			} catch(IllegalArgumentException ex) {

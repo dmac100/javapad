@@ -15,6 +15,7 @@ public class Theme {
 	static final File PREFERENCE = new File(System.getProperty("user.home"), ".javapad/theme");
 	static final File FONT_PREFERENCE = new File(System.getProperty("user.home"), ".javapad/font");
 	static final File TOOLBAR_PREFERENCE = new File(System.getProperty("user.home"), ".javapad/toolbar");
+	private static final File MINIMAP_PREFERENCE = new File(System.getProperty("user.home"), ".javapad/minimap");
 
 	static final File WHITESPACE_PREFERENCE = new File(System.getProperty("user.home"), ".javapad/whitespace");
 
@@ -22,6 +23,7 @@ public class Theme {
 	public boolean dark;
 	// whether the editors draw spaces, tabs and line ends
 	public boolean showWhitespace = loadWhitespace();
+	public boolean showMinimap = loadShown(MINIMAP_PREFERENCE);
 	public Color background;
 	public Color foreground;
 	public Color sidebar;
@@ -102,19 +104,31 @@ public class Theme {
 	}
 
 	public static boolean loadToolbar() {
+		return loadShown(TOOLBAR_PREFERENCE);
+	}
+
+	private static boolean loadShown(File preference) {
 		try {
-			return !new String(Files.readAllBytes(TOOLBAR_PREFERENCE.toPath()), StandardCharsets.UTF_8).trim().equals("hidden");
+			return !Files.readString(preference.toPath()).trim().equals("hidden");
 		} catch(Exception e) {
 			return true;
 		}
 	}
 
 	public static void saveToolbar(boolean shown) {
+		saveShown(TOOLBAR_PREFERENCE, shown);
+	}
+
+	public static void saveMinimap(boolean shown) {
+		saveShown(MINIMAP_PREFERENCE, shown);
+	}
+
+	private static void saveShown(File preference, boolean shown) {
 		try {
-			TOOLBAR_PREFERENCE.getParentFile().mkdirs();
-			Files.write(TOOLBAR_PREFERENCE.toPath(), (shown ? "shown" : "hidden").getBytes(StandardCharsets.UTF_8));
+			preference.getParentFile().mkdirs();
+			Files.writeString(preference.toPath(), shown ? "shown" : "hidden");
 		} catch(Exception e) {
-			// the toolbar preference is optional
+			// view preferences are optional
 		}
 	}
 

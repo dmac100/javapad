@@ -396,6 +396,14 @@ public class MainWindow {
 		}
 	}
 
+	public void showMinimap(boolean shown) {
+		theme.showMinimap = shown;
+		Theme.saveMinimap(shown);
+		for(EditorTab tab : editors.tabs()) {
+			tab.editor.showMinimap(shown);
+		}
+	}
+
 	public void chooseFont() {
 		FontDialog dialog = new FontDialog(shell);
 		dialog.setFontList(theme.font.getFontData());
