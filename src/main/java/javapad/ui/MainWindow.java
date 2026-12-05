@@ -115,6 +115,7 @@ public class MainWindow {
 	public RefactorActions refactorActions;
 	public NavigationActions navigation;
 	private FindDialog findDialog;
+	private FindDialog consoleFindDialog;
 	private final MenuBuilder menus = new MenuBuilder(this);
 	private CommandList lastCommands = new CommandList();
 	private CommandList lastFiles = new CommandList();
@@ -706,6 +707,13 @@ public class MainWindow {
 	}
 
 	public void find() {
+		if(console.hasFocus()) {
+			if(consoleFindDialog == null) {
+				consoleFindDialog = new FindDialog(shell, console::getTextControl, false);
+			}
+			consoleFindDialog.open();
+			return;
+		}
 		if(editors.active() == null) {
 			return;
 		}

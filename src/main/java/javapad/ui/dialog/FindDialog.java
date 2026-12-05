@@ -19,6 +19,7 @@ import org.eclipse.swt.widgets.Text;
 public class FindDialog {
 	private final Shell parent;
 	private final Supplier<StyledText> editor;
+	private final boolean replace;
 	private Shell shell;
 	private Text findText;
 	private Text replaceText;
@@ -33,8 +34,14 @@ public class FindDialog {
 	private String matchReplacement;
 
 	public FindDialog(Shell parent, Supplier<StyledText> editor) {
+		this(parent, editor, true);
+	}
+
+	// replace false for a target that is only searched, like the console output
+	public FindDialog(Shell parent, Supplier<StyledText> editor, boolean replace) {
 		this.parent = parent;
 		this.editor = editor;
+		this.replace = replace;
 	}
 
 	public void open() {
@@ -56,7 +63,9 @@ public class FindDialog {
 		form.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 		form.setLayout(new GridLayout(2, false));
 		findText = field(form, "Find:");
-		replaceText = field(form, "Replace:");
+		if(replace) {
+			replaceText = field(form, "Replace:");
+		}
 		if(!selected.contains("\n")) {
 			findText.setText(selected);
 		}
@@ -70,14 +79,17 @@ public class FindDialog {
 		bl.marginHeight = 0;
 		buttons.setLayout(bl);
 		Button find = button(buttons, "Find");
-		replaceButton = button(buttons, "Replace");
-		Button replaceAll = button(buttons, "Replace All");
+		if(replace) {
+			replaceButton = button(buttons, "Replace");
+			button(buttons, "Replace All").addListener(SWT.Selection, e -> replaceAll());
+		}
 		Button close = button(buttons, "Close");
-		replaceButton.setEnabled(false);
 		shell.setDefaultButton(find);
 		find.addListener(SWT.Selection, e -> find());
-		replaceButton.addListener(SWT.Selection, e -> replace());
-		replaceAll.addListener(SWT.Selection, e -> replaceAll());
+		if(replace) {
+			replaceButton.setEnabled(false);
+			replaceButton.addListener(SWT.Selection, e -> replace());
+		}
 		close.addListener(SWT.Selection, e -> shell.dispose());
 		shell.pack();
 		Rectangle b = parent.getBounds();
@@ -135,7 +147,9 @@ public class FindDialog {
 
 	void find() {
 		foundMatch = false;
-		replaceButton.setEnabled(false);
+		if(replaceButton != null) {
+			replaceButton.setEnabled(false);
+		}
 		StyledText text = editor.get();
 		Pattern pattern = findText.getText().isEmpty() ? null : pattern();
 		if(text == null || pattern == null) {
@@ -162,19 +176,23 @@ public class FindDialog {
 		matchStart = m.start();
 		matchLength = m.end() - m.start();
 		matchText = content.substring(matchStart, m.end());
-		StringBuilder sb = new StringBuilder();
-		try {
-			m.appendReplacement(sb, replacementText());
-			matchReplacement = sb.substring(matchStart);
-		} catch(RuntimeException e) {
-			status.setText("Invalid replacement: " + e.getMessage());
-			return;
+		if(replace) {
+			StringBuilder sb = new StringBuilder();
+			try {
+				m.appendReplacement(sb, replacementText());
+				matchReplacement = sb.substring(matchStart);
+			} catch(RuntimeException e) {
+				status.setText("Invalid replacement: " + e.getMessage());
+				return;
+			}
 		}
 		foundMatch = true;
 		status.setText(wrapped ? "Wrapped to the start" : "");
 		text.setSelectionRange(matchStart, matchLength);
 		text.showSelection();
-		replaceButton.setEnabled(true);
+		if(replaceButton != null) {
+			replaceButton.setEnabled(true);
+		}
 	}
 
 	void replace() {

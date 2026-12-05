@@ -110,6 +110,16 @@ public class Automation {
 		} else if(action.equals("f11")) {
 			run.setIdleHook(finish);
 			press(SWT.F11);
+		} else if(action.equals("consolefind")) {
+			// Ctrl+F in the console: the find dialog searches the console text, not the editor
+			window.showBottomTab("console");
+			window.console.append("console search target\n", false);
+			StyledText text = window.console.getTextControl();
+			int at = window.console.getText().indexOf("search target");
+			text.setSelection(at, at + "search target".length());
+			text.setFocus();
+			window.find();
+			finish.run();
 		} else if(action.equals("run")) {
 			run.setIdleHook(finish);
 			run.runActive();

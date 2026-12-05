@@ -14,7 +14,7 @@ A small desktop editor (SWT) for Eclipse-style Java projects. It opens a project
 - **Unexpected errors:** an exception inside the IDE opens a dialog with the stack trace (to copy, then continue or exit) instead of ending the program.
 - **Tabs:** drag an editor tab along its tab strip to reorder it, onto another group's strip to move it, or onto the edge of an editor to split the view (side by side or stacked); empty groups close themselves. Tabs of the side and bottom panels can be reordered by dragging too; close one with its x and bring it back from View > Show or with Ctrl+3.
 - **AI chat:** a bottom tab with a dropdown to choose Claude Code or OpenCode, both running in the multipass virtual machine `claude` (`multipass exec claude -- ...`), so `opencode` has to be installed there too (the pane looks in `~/.opencode/bin` and other usual places if it is not on the login `PATH`). Each prompt is sent with the path of the project; the tab shows that it is waiting and what the AI does meanwhile (its thinking in dim italics, the tools it uses), then the answer (bullets and **bold** are formatted). Claude runs with `-p --permission-mode auto` and OpenCode with `run --auto --format json`; each keeps its own session, so switching AIs keeps both conversations. You type the prompt on the last line and press Enter (Shift+Enter for a new line); Stop (a button beside the AI dropdown, or in the tab's right-click menu) ends the wait and keeps what arrived, and Clear in that menu starts new conversations.
-- **Build, run, test:** compiles in process, runs main classes and JUnit 4 or 5 tests, and shows problems, console output (which also takes input) and test results.
+- **Build, run, test:** compiles in process, runs main classes and JUnit 4 or 5 tests, and shows problems, console output (which also takes input; Ctrl+F searches it while it has focus) and test results.
 - **Hot swap:** saving while a main class is running puts the changed method bodies into the running program, like Eclipse's hot code replace. Changes the JVM cannot take (added or removed methods or fields, for example) are reported in the console and need a restart. Run > Hot Swap on Save turns it off.
 - **Terminal:** a tab with your login shell on a real pseudo-terminal (colours, full-screen programs, scrollback), starting in the project folder.
 - **Outline:** the Outline tab in the sidebar lists the types, methods and fields of the open file in source order, highlights the one around the caret, and jumps to the one you choose.
@@ -46,7 +46,7 @@ Without Maven: put the jars in `lib/` on the class path, compile `src/main/java`
 | Ctrl+O | Go to a method in the current file |
 | Ctrl+Alt+O | Open project |
 | Ctrl+Shift+R | Open file by name |
-| Ctrl+F / Ctrl+Shift+H | Find / find in files |
+| Ctrl+F / Ctrl+Shift+H | Find (editor, or console when it has focus) / find in files |
 | Ctrl+Space | Content assist |
 | Ctrl+click / Esc | Add a cursor / return to one cursor. Type, move, or select with Shift at all cursors together. |
 | Ctrl+Shift+Up / Down | Add a cursor one line above / below each current cursor, at the same visual column or the end of a shorter line. |

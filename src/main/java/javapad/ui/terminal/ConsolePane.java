@@ -162,6 +162,15 @@ public class ConsolePane {
 		return text.getText();
 	}
 
+	public StyledText getTextControl() {
+		return text;
+	}
+
+	// true while the keyboard is in the console, so Ctrl+F searches it instead of the editor
+	public boolean hasFocus() {
+		return text.isFocusControl();
+	}
+
 	public void append(String s, boolean error) {
 		int first = inputStart;
 		int caret = text.getCaretOffset();
