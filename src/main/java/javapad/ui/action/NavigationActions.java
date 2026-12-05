@@ -23,6 +23,7 @@ import javapad.lang.Outline;
 import javapad.model.EclipseProject;
 import javapad.run.TestFinder;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
@@ -52,6 +53,7 @@ public class NavigationActions {
 		public CodeModel.Place declaration;
 		public CodeModel.Place variable;
 		public boolean method;
+		public boolean constructor;
 		public boolean type;
 		// set when the declaration is in a library
 		public LibrarySource.Ref library;
@@ -142,6 +144,7 @@ public class NavigationActions {
 			t.element = e;
 			t.key = Navigator.keyOf(e, r);
 			t.method = e instanceof ExecutableElement;
+			t.constructor = e.getKind() == ElementKind.CONSTRUCTOR;
 			t.type = e instanceof TypeElement;
 			t.description = Navigator.describe(e, r);
 			t.declaration = Navigator.declaration(r, e);
@@ -197,6 +200,19 @@ public class NavigationActions {
 			CodeModel model = assist.model();
 			if(model == null) {
 				info("Open Implementation", "The project is still being analyzed. Try again in a moment.");
+				return;
+			}
+			if(target.constructor) {
+				CodeModel.MethodInfo constructor = model.method(target.key);
+				if(target.declaration != null) {
+					open(target.declaration);
+				} else if(constructor != null) {
+					open(constructor.place);
+				} else if(target.library != null) {
+					openLibrary(target, "Open Implementation");
+				} else {
+					info("Open Implementation", "No implementation of " + target.description + " was found.");
+				}
 				return;
 			}
 			Map<String, CodeModel.Place> found = new LinkedHashMap<String, CodeModel.Place>();

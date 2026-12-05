@@ -9,6 +9,7 @@ import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
@@ -28,7 +29,32 @@ import javax.lang.model.type.TypeKind;
 public class Navigator {
 	// The declaration the code at the offset refers to (or declares).
 	public static Element elementAt(JavaAnalyzer.Result r, int offset) {
-		for(TreePath p = r.pathAt(offset); p != null; p = p.getParentPath()) {
+		TreePath at = r.pathAt(offset);
+		// The identifier in "new Foo(...)" resolves to the type, but navigation on
+		// that name should lead to the constructor selected by javac.
+		for(TreePath p = at; p != null; p = p.getParentPath()) {
+			if(p.getLeaf() instanceof NewClassTree) {
+				Tree name = ((NewClassTree)p.getLeaf()).getIdentifier();
+				if(name instanceof ParameterizedTypeTree) {
+					name = ((ParameterizedTypeTree)name).getType();
+				}
+				long start = r.trees.getSourcePositions().getStartPosition(r.unit, name);
+				long end = r.trees.getSourcePositions().getEndPosition(r.unit, name);
+				boolean onName = start <= offset && offset <= end;
+				// A caret after a diamond or on the call's parentheses still refers
+				// to the constructor, not to its enclosing variable declaration.
+				boolean onDiamond = end >= 0 && end <= offset && offset <= r.text.length()
+					&& r.text.substring((int)end, offset).matches("\\s*<\\s*(?:>\\s*(?:\\(\\s*\\)?)?)?");
+				if(onName || onDiamond) {
+					Element constructor = r.trees.getElement(p);
+					if(constructor != null && constructor.getKind() == ElementKind.CONSTRUCTOR) {
+						return constructor;
+					}
+				}
+				break;
+			}
+		}
+		for(TreePath p = at; p != null; p = p.getParentPath()) {
 			Tree leaf = p.getLeaf();
 			try {
 				if(leaf instanceof MethodInvocationTree) {

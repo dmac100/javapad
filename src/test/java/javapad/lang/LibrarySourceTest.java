@@ -85,6 +85,7 @@ public class LibrarySourceTest {
 		assertTrue(new String(Files.readAllBytes(v.file.toPath()), StandardCharsets.UTF_8).contains("ireturn") || new String(Files.readAllBytes(v.file.toPath()), StandardCharsets.UTF_8).contains("areturn"));
 		assertEquals("public java.lang.String show(T);", lineOf(view(project(), "t.sh^ow(\"x\");")).replace("java.lang.Object", "T"));
 		assertEquals("public lib.Tool();", lineOf(view(project(), "ne^w Tool<String>();")));
+		assertEquals("public lib.Tool();", lineOf(view(project(), "new To^ol<String>();")));
 		assertEquals("public int size;", lineOf(view(project(), "int n = t.si^ze;")));
 	}
 
@@ -95,6 +96,7 @@ public class LibrarySourceTest {
 		assertFalse(v.bytecode);
 		assertEquals("public String show(T value) {", lineOf(v));
 		assertEquals("public String show(int a) {", lineOf(view(project(), "t.sh^ow(2);")));
+		assertEquals("public Tool() {", lineOf(view(project(), "new To^ol<String>();")));
 		assertEquals("public void run(String... names) {", lineOf(view(project(), "new Tool.Part().ru^n();")));
 		assertEquals("public class Tool<T> {", lineOf(view(project(), "To^ol<String> u = null;")));
 	}
@@ -118,6 +120,10 @@ public class LibrarySourceTest {
 		String line = lineOf(v);
 		// the JDK's own source where it is installed, the bytecode otherwise
 		assertTrue(line, line.matches("public boolean add\\(.*"));
+		LibrarySource.View constructor = view(project(), "new java.util.ArrayLi^st<>();");
+		assertTrue(lineOf(constructor), lineOf(constructor).contains("ArrayList("));
+		assertTrue(lineOf(view(project(), "new java.util.ArrayList<>^();")).contains("ArrayList("));
+		assertTrue(lineOf(view(project(), "new java.util.ArrayList<>()^;")).contains("ArrayList("));
 	}
 
 	@Test
