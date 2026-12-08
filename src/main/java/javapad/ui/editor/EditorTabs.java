@@ -57,7 +57,8 @@ public class EditorTabs implements TabDrag.Host {
 
 	// The maximize, minimize and chevron buttons are native tool bars inside the folder, which GTK paints with the theme's own
 	// background (a colour or a gradient) that setBackground doesn't override; CSS does. Each gets the colour of the tab strip,
-	// now and whenever it is (re)created or the colours change.
+	// now and whenever it is (re)created or the colours change. The theme's own button padding is also removed: the tool bar is
+	// as high as the tab strip, so a padded button would make every tab as tall as a GTK button instead of as tall as its text.
 	public static void styleButtons(CTabFolder folder) {
 		Runnable restyle = () -> {
 			Color color = folder.getBackground();
@@ -67,8 +68,18 @@ public class EditorTabs implements TabDrag.Host {
 					c.setBackground(color);
 					c.setForeground(folder.getForeground());
 					String hex = String.format("#%02x%02x%02x", color.getRed(), color.getGreen(), color.getBlue());
-					c.setData("org.eclipse.swt.internal.gtk.css", "* { background-color: " + hex + "; background-image: none; border-image: none; box-shadow: none; border-color: " + hex + "; }");
+					String css = "* { background-color: " + hex + "; background-image: none; border-image: none; box-shadow: none; border-color: " + hex + "; min-height: 0; min-width: 0; margin: 0; padding: 0; }"
+						+ " button { min-height: 0; min-width: 0; margin: 0; padding: 0; border: 0; }"
+						+ " image { min-height: 0; min-width: 0; margin: 0; padding: 0; }";
+					c.setData("org.eclipse.swt.internal.gtk.css", css);
 					c.getDisplay().setData("org.eclipse.swt.internal.gtk.refreshCSS", c);
+					// the buttons were measured with the theme's padding; once GTK has restyled them, the strip can be
+					// measured again and shrinks to the height of the text
+					c.getDisplay().asyncExec(() -> {
+						if(!folder.isDisposed()) {
+							folder.setTabHeight(SWT.DEFAULT);
+						}
+					});
 				}
 			}
 		};
@@ -81,9 +92,9 @@ public class EditorTabs implements TabDrag.Host {
 
 	private void addWindowControls(CTabFolder folder) {
 		if(windowControls != null) {
-			styleButtons(folder);
 			folder.setMaximizeVisible(true);
 			folder.setMinimizeVisible(true);
+			styleButtons(folder);
 			folder.addCTabFolder2Listener(windowControls);
 		}
 	}
