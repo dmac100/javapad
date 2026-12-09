@@ -20,18 +20,25 @@ final class Minimap {
 	private final Theme theme;
 	private final JavaLexer lexer;
 	private final IntUnaryOperator lineState;
+	private final ScrollPastEnd pastEnd;
 	private final Canvas canvas;
 	private Image preview;
 	private int cachedStart;
 	private int cachedEnd;
-	private double grabOffset = -1;
+	// the scroll fraction and pointer y at the start of a drag, and the travel of
+	// the highlight's top over the whole scroll range, fixed for that drag
+	private double dragFraction;
+	private int dragStartY;
+	private double dragTravel = -1;
 	private int firstVisible = -1;
 	private int lastVisible = -1;
+	private int shownTop = -1;
 
-	Minimap(Composite parent, StyledText text, Theme theme, boolean java, IntUnaryOperator lineState) {
+	Minimap(Composite parent, StyledText text, Theme theme, boolean java, IntUnaryOperator lineState, ScrollPastEnd pastEnd) {
 		this.text = text;
 		this.theme = theme;
 		this.lineState = lineState;
+		this.pastEnd = pastEnd;
 		lexer = new JavaLexer(java);
 		canvas = new Canvas(parent, SWT.DOUBLE_BUFFERED | SWT.NO_FOCUS);
 		GridData data = new GridData(SWT.END, SWT.FILL, false, true);
@@ -47,17 +54,17 @@ final class Minimap {
 			}
 		});
 		canvas.addListener(SWT.MouseMove, e -> {
-			if((e.stateMask & SWT.BUTTON1) != 0 && grabOffset >= 0) {
+			if((e.stateMask & SWT.BUTTON1) != 0 && dragTravel > 0) {
 				dragTo(e.y);
 			}
 		});
 		canvas.addListener(SWT.MouseUp, e -> {
 			if(e.button == 1) {
-				grabOffset = -1;
+				dragTravel = -1;
 			}
 		});
 		text.addListener(SWT.Paint, e -> {
-			if(canvas.getVisible() && (firstVisible != text.getLineIndex(0) || lastVisible != bottomLine())) {
+			if(canvas.getVisible() && (firstVisible != text.getLineIndex(0) || lastVisible != bottomLine() || shownTop != text.getTopPixel())) {
 				canvas.redraw();
 			}
 		});
@@ -107,6 +114,35 @@ final class Minimap {
 		return Math.min(3.0, (double)height / windowLines());
 	}
 
+	boolean isShown() {
+		return canvas.getVisible();
+	}
+
+	// The y of a line in the map when it is the first line of the view, for the overview ruler's marks.
+	int lineY(int line) {
+		int lines = Math.max(1, text.getLineCount());
+		int visible = bottomLine() - text.getLineIndex(0) + 1;
+		int lastStart = lines - windowLines();
+		int scrollRange = Math.max(1, lines - visible);
+		int start = (int)((long)line * lastStart / scrollRange);
+		return (int)Math.round((line - start) * scale(canvas.getClientArea().height));
+	}
+
+	// The top and bottom of the highlight that shows the visible lines, in map pixels. It can
+	// reach below the preview when the view is scrolled past the end of a short file.
+	int[] highlight() {
+		int height = canvas.getClientArea().height;
+		int start = windowStart();
+		double scale = scale(height);
+		int lineHeight = Math.max(1, text.getLineHeight());
+		int topPixel = text.getTopPixel();
+		int top = (int)Math.round(((double)topPixel / lineHeight - start) * scale);
+		int bottom = (int)Math.round(((double)(topPixel + text.getClientArea().height) / lineHeight - start) * scale);
+		top = Math.max(0, Math.min(height - 2, top));
+		bottom = Math.max(top + 2, Math.min(height, bottom));
+		return new int[] {top, bottom};
+	}
+
 	private void beginDrag(int y) {
 		int height = canvas.getClientArea().height;
 		if(height <= 0) {
@@ -116,31 +152,32 @@ final class Minimap {
 		int first = text.getLineIndex(0);
 		int visible = bottomLine() - first + 1;
 		int start = windowStart();
-		int top = (int)((first - start) * scale);
-		int bottom = (int)Math.ceil((first + visible - start) * scale);
-		if(y >= top && y < Math.max(top + 2, bottom)) {
-			grabOffset = y - top;
-			return;
+		int[] highlight = highlight();
+		int top = highlight[0];
+		int bottom = highlight[1];
+		if(!(y >= top && y < Math.max(top + 2, bottom))) {
+			// Clicking the code still centers the clicked line. If dragged from there,
+			// the middle of the highlight follows the pointer.
+			int row = Math.min(windowLines() - 1, (int)(Math.max(0, y) / scale));
+			pastEnd.scrollTo(Math.max(0, start + row - visible / 2) * text.getLineHeight());
+			canvas.redraw();
 		}
-		// Clicking the code still centers the clicked line. If dragged from there,
-		// the middle of the highlight follows the pointer.
-		int row = Math.min(windowLines() - 1, (int)(Math.max(0, y) / scale));
-		grabOffset = visible * scale / 2;
-		text.setTopIndex(Math.max(0, start + row - visible / 2));
-		canvas.redraw();
+		int lines = Math.max(1, text.getLineCount());
+		dragFraction = pastEnd.maxScroll() > 0 ? (double)text.getTopPixel() / pastEnd.maxScroll() : 0;
+		dragStartY = y;
+		// the travel of the highlight's top over the whole scroll range
+		dragTravel = (double)lines * scale * (windowLines() - visible) / Math.max(1, lines - visible);
 	}
 
 	private void dragTo(int y) {
 		int height = canvas.getClientArea().height;
-		int visible = bottomLine() - text.getLineIndex(0) + 1;
-		if(height <= 0 || visible >= windowLines()) {
+		if(height <= 0 || dragTravel <= 0) {
 			return;
 		}
-		// The preview itself scrolls: the highlight's available travel represents
-		// the entire editor scroll range, not just the lines in the preview.
-		double travel = (windowLines() - visible) * scale(height);
-		double fraction = Math.max(0, Math.min(1, (y - grabOffset) / travel));
-		text.setTopIndex((int)Math.round(fraction * (text.getLineCount() - visible)));
+		// Relative to where the drag began, with a fixed scale: the number of visible
+		// lines changes near the end of the file, which would make the target jump.
+		double fraction = Math.max(0, Math.min(1, dragFraction + (y - dragStartY) / dragTravel));
+		pastEnd.scrollTo((int)Math.round(fraction * pastEnd.maxScroll()));
 		canvas.redraw();
 	}
 
@@ -183,11 +220,11 @@ final class Minimap {
 		gc.drawImage(preview, 0, sourceY, area.width, height, 0, 0, area.width, height);
 		firstVisible = text.getLineIndex(0);
 		lastVisible = bottomLine();
-		int top = (int)((firstVisible - start) * scale);
-		int bottom = (int)Math.ceil((lastVisible + 1 - start) * scale);
+		shownTop = text.getTopPixel();
+		int[] highlight = highlight();
 		gc.setBackground(theme.foreground);
 		gc.setAlpha(38);
-		gc.fillRectangle(0, top, area.width, Math.max(2, bottom - top));
+		gc.fillRectangle(0, highlight[0], area.width, Math.max(2, highlight[1] - highlight[0]));
 		gc.setAlpha(255);
 	}
 

@@ -29,6 +29,8 @@ public class OverviewRuler {
 	private final StyledText text;
 	private final Theme theme;
 	private final IntConsumer goToLine;
+	// when the minimap is shown, its line positions place the marks instead of the whole height
+	private Minimap minimap;
 	private List<Problem> problems = new ArrayList<Problem>();
 	// the 0-based lines that differ from the last commit
 	private Set<Integer> changed = new HashSet<Integer>();
@@ -52,6 +54,11 @@ public class OverviewRuler {
 		return canvas;
 	}
 
+	void setMinimap(Minimap minimap) {
+		this.minimap = minimap;
+		canvas.redraw();
+	}
+
 	void setProblems(List<Problem> list) {
 		problems = list;
 		canvas.redraw();
@@ -69,6 +76,9 @@ public class OverviewRuler {
 	// the top of the mark for a line (1-based)
 	int markY(int line) {
 		int lines = Math.max(1, text.getLineCount());
+		if(minimap != null && minimap.isShown()) {
+			return minimap.lineY(Math.max(0, Math.min(line, lines) - 1));
+		}
 		int h = canvas.getClientArea().height - MARK_HEIGHT;
 		return (int)((long)(Math.min(line, lines) - 1) * h / lines);
 	}

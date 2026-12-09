@@ -1,5 +1,6 @@
 package javapad.ui.editor;
 
+import java.util.function.IntConsumer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.widgets.Display;
@@ -10,12 +11,22 @@ public class LineScroll {
 	static final int LINES = 3;
 
 	public static void install(StyledText text) {
+		install(text, null);
+	}
+
+	// scrollTo scrolls the text to a top pixel; without it scrolling stops at the last line.
+	public static void install(StyledText text, IntConsumer scrollTo) {
 		Listener wheel = e -> {
 			if(e.widget != text || (e.stateMask & (SWT.SHIFT | SWT.MOD1)) != 0 || e.count == 0) {
 				return;
 			}
 			e.doit = false;
-			int top = text.getTopIndex() - Integer.signum(e.count) * LINES;
+			int lines = Integer.signum(e.count) * LINES;
+			if(scrollTo != null) {
+				scrollTo.accept(text.getTopPixel() - lines * text.getLineHeight());
+				return;
+			}
+			int top = text.getTopIndex() - lines;
 			int max = Math.max(0, text.getLineCount() - 1);
 			text.setTopIndex(Math.max(0, Math.min(max, top)));
 		};

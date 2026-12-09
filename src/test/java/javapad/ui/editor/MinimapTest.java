@@ -22,7 +22,8 @@ public class MinimapTest {
 			Shell shell = new Shell(display);
 			shell.setSize(700, 300);
 			shell.setLayout(new FillLayout());
-			CodeEditor editor = new CodeEditor(shell, new Theme(display), true);
+			Theme theme = new Theme(display);
+			CodeEditor editor = new CodeEditor(shell, theme, true);
 			editor.setContent("int value;\n".repeat(2000));
 			editor.showMinimap(true);
 			shell.open();
@@ -40,14 +41,18 @@ public class MinimapTest {
 			assertEquals(0, text.getTopIndex());
 			Event drag = new Event();
 			drag.stateMask = SWT.BUTTON1;
+			int lines = text.getLineCount();
+			int first = text.getLineIndex(0);
+			int visible = text.getLineIndex(text.getClientArea().height - 1) - first + 1;
+			double scale = Math.min(3.0, map.getSize().y / (double)Math.min(400, lines));
+			double travel = lines * scale * (Math.min(400, lines) - visible) / Math.max(1, lines - visible);
+			int range = text.getVerticalBar().getMaximum() - text.getVerticalBar().getThumb();
+			double startFraction = range == 0 ? 0 : (double)text.getTopPixel() / range;
 			for(int percent : new int[] {25, 75, 50}) {
 				drag.y = map.getSize().y * percent / 100 + click.y;
+				double fraction = Math.max(0, Math.min(1, startFraction + (drag.y - click.y) / travel));
 				map.notifyListeners(SWT.MouseMove, drag);
-				int first = text.getLineIndex(0);
-				int visible = text.getLineIndex(text.getClientArea().height - 1) - first + 1;
-				double travel = map.getSize().y * (400 - visible) / 400.0;
-				double highlightTop = travel * first / (text.getLineCount() - visible);
-				assertEquals(click.y, drag.y - highlightTop, 2.0);
+				assertEquals(fraction * range, text.getTopPixel(), 1.5);
 			}
 			map.notifyListeners(SWT.MouseUp, click);
 			text.setTopIndex(0);
@@ -66,6 +71,30 @@ public class MinimapTest {
 			editor.showMinimap(true);
 			assertFalse(text.getVerticalBar().getVisible());
 			assertEquals(width, text.getSize().x);
+			// dragging to the bottom of the minimap scrolls a page past the end
+			editor.setContent("int value;\n".repeat(60));
+			text.notifyListeners(SWT.Resize, new Event());
+			click.y = 2;
+			map.notifyListeners(SWT.MouseDown, click);
+			drag.y = map.getSize().y;
+			map.notifyListeners(SWT.MouseMove, drag);
+			map.notifyListeners(SWT.MouseUp, click);
+			int realMax = Math.max(0, text.getLineCount() * text.getLineHeight() - text.getClientArea().height);
+			assertTrue(text.getTopPixel() > realMax);
+			// the highlight is drawn below the preview of the document, not clipped away
+			Minimap minimap = editor.getMinimap();
+			int[] past = minimap.highlight();
+			double previewScale = Math.min(3.0, map.getSize().y / (double)text.getLineCount());
+			assertEquals((int)Math.round(text.getLineCount() * previewScale), past[0], 1);
+			assertTrue(past[1] > past[0] + 1);
+			assertTrue(past[1] <= map.getSize().y);
+			// the ruler's marks sit where the map would show their line
+			text.setTopIndex(5);
+			int[] highlight = minimap.highlight();
+			assertEquals(minimap.lineY(5), highlight[0], 1);
+			OverviewRuler ruler = new OverviewRuler(editor.getFrame(), text, theme, line -> {});
+			ruler.setMinimap(minimap);
+			assertEquals(minimap.lineY(29), ruler.markY(30), 1);
 			shell.dispose();
 		} finally {
 			display.dispose();

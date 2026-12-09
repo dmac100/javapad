@@ -68,6 +68,7 @@ public class CodeEditor {
 	private Runnable compileHook;
 	private final Completion completion;
 	private final LineEdits edits;
+	private final ScrollPastEnd pastEnd;
 	private boolean[] codeMask;
 	private int[] bracketPair;
 	private String shownTip;
@@ -157,7 +158,9 @@ public class CodeEditor {
 		GridData rulerData = new GridData(SWT.FILL, SWT.FILL, false, true);
 		rulerData.widthHint = OverviewRuler.WIDTH;
 		ruler.getControl().setLayoutData(rulerData);
-		minimap = new Minimap(frame, text, theme, java, line -> line < lineStates.size() ? lineStates.get(line) : JavaLexer.STATE_NORMAL);
+		pastEnd = new ScrollPastEnd(text);
+		minimap = new Minimap(frame, text, theme, java, line -> line < lineStates.size() ? lineStates.get(line) : JavaLexer.STATE_NORMAL, pastEnd);
+		ruler.setMinimap(minimap);
 		text.addListener(SWT.Paint, e -> {
 			paintWhitespace(e.gc);
 			if(blame != null) {
@@ -213,7 +216,7 @@ public class CodeEditor {
 				blame.exit();
 			}
 		});
-		LineScroll.install(text);
+		LineScroll.install(text, pastEnd::scrollTo);
 	}
 
 	public void setOccurrenceFinder(OccurrenceFinder finder) {
@@ -333,6 +336,10 @@ public class CodeEditor {
 
 	public StyledText getControl() {
 		return text;
+	}
+
+	Minimap getMinimap() {
+		return minimap;
 	}
 
 	// the editor with its overview ruler, the control to put in a tab
@@ -460,6 +467,7 @@ public class CodeEditor {
 
 	public void showMinimap(boolean shown) {
 		minimap.setShown(shown);
+		ruler.redraw();
 		frame.layout();
 	}
 
@@ -1261,6 +1269,12 @@ public class CodeEditor {
 		if(renaming.handleKey(e)) {
 			return;
 		}
+		if(e.stateMask == 0 && e.keyCode == SWT.PAGE_DOWN && text.getSelectionCount() == 0 &&
+				text.getLineAtOffset(text.getCaretOffset()) == text.getLineCount() - 1 && pastEnd.atDocumentEnd()) {
+			e.doit = false;
+			pastEnd.scrollByPage(1);
+			return;
+		}
 		if(e.stateMask == (SWT.CTRL | SWT.SHIFT) && (e.keyCode == SWT.ARROW_UP || e.keyCode == SWT.ARROW_DOWN)) {
 			e.doit = false;
 			addCursorsVertically(e.keyCode == SWT.ARROW_UP);
@@ -1406,11 +1420,11 @@ public class CodeEditor {
 			return true;
 		}
 		if(ctrl && e.keyCode == SWT.ARROW_UP) {
-			text.setTopPixel(text.getTopPixel() - 20);
+			pastEnd.scrollTo(text.getTopPixel() - 20);
 			return true;
 		}
 		if(ctrl && e.keyCode == SWT.ARROW_DOWN) {
-			text.setTopPixel(text.getTopPixel() + 20);
+			pastEnd.scrollTo(text.getTopPixel() + 20);
 			return true;
 		}
 		if((e.stateMask & SWT.ALT) != 0 && shift && e.keyCode == SWT.ARROW_UP) {
