@@ -206,6 +206,24 @@ public class TestFinder {
 		return -1;
 	}
 
+	// The first and last 1-based lines of the named @Test method (including its annotations), or null.
+	static int[] methodLines(String content, String method) {
+		if(method == null) {
+			return null;
+		}
+		Parsed parsed = parse(synthetic(), content);
+		if(parsed != null) {
+			for(TestMethod m : parsed.methods) {
+				if(m.name.equals(method)) {
+					int start = (int)parsed.unit.getLineMap().getLineNumber(m.start);
+					int end = (int)parsed.unit.getLineMap().getLineNumber(m.end);
+					return start > 0 && end >= start ? new int[] {start, end} : null;
+				}
+			}
+		}
+		return null;
+	}
+
 	// A test name from a result ("adds", "adds()") that can be selected as a method; null for parameterized/dynamic names.
 	public static String selectableMethod(String name) {
 		String n = name.endsWith("()") ? name.substring(0, name.length() - 2) : name;

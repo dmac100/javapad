@@ -20,6 +20,7 @@ public class Icons {
 	public static final int RERUN_FAILED = 7;
 	public static final int SIDEBAR = 8;
 	public static final int COMMIT = 9;
+	public static final int FIX = 10;
 
 	static final int SIZE = 20;
 	static final RGB KEY = new RGB(255, 0, 255);
@@ -122,6 +123,17 @@ public class Icons {
 				gc.fillRectangle(9, 13, 2, 6);
 				gc.setLineWidth(3);
 				gc.drawOval(6, 6, 8, 8);
+				gc.setLineWidth(1);
+				break;
+			case FIX:
+				// a spanner: a diagonal handle with an open jaw facing outward along it
+				fill(d, gc, 220, 150, 30);
+				gc.setLineWidth(3);
+				gc.drawLine(3, 16, 10, 9);
+				gc.setLineWidth(2);
+				gc.drawLine(8, 6, 13, 11);
+				gc.drawLine(8, 6, 12, 2);
+				gc.drawLine(13, 11, 17, 7);
 				gc.setLineWidth(1);
 				break;
 			default:

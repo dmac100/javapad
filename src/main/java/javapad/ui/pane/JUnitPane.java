@@ -49,9 +49,11 @@ public class JUnitPane {
 	private final ToolBar toolbar;
 	private final ToolItem rerunAll;
 	private final ToolItem rerunFailed;
+	private final ToolItem fix;
 	private final ToolItem stop;
 	private Runnable rerunAllHandler;
 	private Runnable rerunFailedHandler;
+	private Runnable fixHandler;
 	private Runnable stopHandler;
 	private BooleanSupplier running = () -> false;
 	private BooleanSupplier hasRun = () -> false;
@@ -85,6 +87,7 @@ public class JUnitPane {
 		toolbar.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
 		rerunAll = tool("Re-run All Tests", Icons.RERUN_ALL, () -> run(rerunAllHandler));
 		rerunFailed = tool("Re-run Failed Tests", Icons.RERUN_FAILED, () -> run(rerunFailedHandler));
+		fix = tool("Fix Tests", Icons.FIX, () -> run(fixHandler));
 		stop = tool("Stop Tests", Icons.STOP, () -> run(stopHandler));
 		summary = new Label(composite, SWT.NONE);
 		summary.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
@@ -118,9 +121,13 @@ public class JUnitPane {
 		MenuItem runFailed = new MenuItem(menu, SWT.PUSH);
 		runFailed.setText("Re-run Failed Tests");
 		runFailed.addListener(SWT.Selection, e -> run(rerunFailedHandler));
+		MenuItem runFix = new MenuItem(menu, SWT.PUSH);
+		runFix.setText("Fix Tests");
+		runFix.addListener(SWT.Selection, e -> run(fixHandler));
 		menu.addListener(SWT.Show, e -> {
 			runSelected.setEnabled(!selectedSpecs().isEmpty());
 			runFailed.setEnabled(!failedSpecs().isEmpty() && !running.getAsBoolean());
+			runFix.setEnabled(!running.getAsBoolean());
 		});
 		tree.setMenu(menu);
 		clear();
@@ -152,6 +159,11 @@ public class JUnitPane {
 		updateToolbar();
 	}
 
+	public void setFixHandler(Runnable handler) {
+		this.fixHandler = handler;
+		updateToolbar();
+	}
+
 	// Enables the buttons that make sense now: stop while tests run, the reruns when they do not.
 	public void updateToolbar() {
 		if(toolbar.isDisposed()) {
@@ -160,6 +172,7 @@ public class JUnitPane {
 		boolean busy = running.getAsBoolean();
 		rerunAll.setEnabled(!busy && hasRun.getAsBoolean());
 		rerunFailed.setEnabled(!busy && !failedSpecs().isEmpty());
+		fix.setEnabled(!busy);
 		stop.setEnabled(busy);
 	}
 

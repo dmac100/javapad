@@ -219,6 +219,7 @@ public class MenuBuilder {
 		menuItem(runMenu, "Run", SWT.MOD1 | 'R', () -> w.run.runActive());
 		menuItem(runMenu, "Run Main Class...", 0, () -> w.run.runMainClass());
 		menuItem(runMenu, "Run Tests", SWT.MOD1 | SWT.F11, () -> w.run.runTests());
+		menuItem(runMenu, "Fix Tests", 0, () -> w.run.fixTests());
 		menuItem(runMenu, "Run Test at Cursor", SWT.MOD1 | SWT.ALT | 'R', () -> w.run.runTestAtCursor());
 		menuItem(runMenu, "Re-run All Tests", 0, () -> w.run.rerunAll());
 		menuItem(runMenu, "Re-run Failed Tests", 0, () -> w.run.rerunFailed());

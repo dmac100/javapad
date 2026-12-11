@@ -12,11 +12,14 @@ import javapad.ui.pane.SideTabs;
 import javapad.ui.terminal.ConsolePane;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +39,7 @@ import javapad.run.LiveTail;
 import javapad.run.MainFinder;
 import javapad.run.OutputListener;
 import javapad.run.TestFinder;
+import javapad.run.TestFixer;
 import javapad.run.TestResult;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
@@ -56,11 +60,18 @@ public class RunController {
 	private final BottomTabs.Tab consoleTab;
 	private final BottomTabs.Tab problemsTab;
 	private final SideTabs.Tab junitTab;
+	// Array failures report one differing element per round, so allow enough rounds for a whole array.
+	static final int MAX_FIX_ROUNDS = 100;
 	// repeats the last main class or test run; null until something has been launched
 	private Runnable lastLaunch;
 	// the tests of the last test run that was not a re-run of failures, for "Re-run All"
 	private List<String> allSpecs;
-	private boolean rerunningFailed;
+	// true while a failing test run is updating expected values and re-running the failures
+	private boolean fixingTests;
+	private int fixRound;
+	// the failures of the last round, and every set of failures seen, so a repeated round means no progress
+	private String fixSignatures;
+	private final Set<String> fixSeen = new HashSet<String>();
 	private final Supplier<File> currentFile;
 	private final Runnable beforeBuild;
 	private final Consumer<String> errorSink;
@@ -102,6 +113,10 @@ public class RunController {
 		this.project = project;
 		this.settings = settings;
 		lastLaunch = null;
+		fixingTests = false;
+		fixRound = 0;
+		fixSignatures = null;
+		fixSeen.clear();
 	}
 
 	void setStopItem(ToolItem item) {
@@ -156,12 +171,36 @@ public class RunController {
 		if(failed.isEmpty()) {
 			return;
 		}
-		rerunningFailed = true;
-		try {
-			runSpecs(failed);
-		} finally {
-			rerunningFailed = false;
+		runSpecs(failed, true);
+	}
+
+	public boolean fixingTests() {
+		return fixingTests;
+	}
+
+	// Runs the tests, replaces the expected values of failed equality assertions with the values that were actual,
+	// then runs only the failures again. It stops when they pass, when nothing more can be fixed, or when an identical
+	// set of failures comes back.
+	public boolean fixTests() {
+		if(project == null) {
+			error("Open a project first.");
+			return false;
 		}
+		if(fixingTests) {
+			console.append("Already fixing tests\n", false);
+			return false;
+		}
+		if(busy || testsRunning()) {
+			console.append("Wait for the current build or test run to finish.\n", true);
+			return false;
+		}
+		fixingTests = true;
+		fixRound = 0;
+		fixSignatures = null;
+		fixSeen.clear();
+		console.append("Fixing tests: running them to find assertion failures...\n", false);
+		runTests();
+		return true;
 	}
 
 	void updateStop() {
@@ -187,9 +226,11 @@ public class RunController {
 
 	public void build(Runnable then) {
 		if(project == null) {
+			done();
 			return;
 		}
 		if(!editors.saveAll()) {
+			done();
 			return;
 		}
 		beforeBuild.run();
@@ -271,6 +312,11 @@ public class RunController {
 			Runnable r = idleHook;
 			idleHook = null;
 			r.run();
+		}
+		// Nothing is building or running: a fix session that ended here must not rewrite a later manual run.
+		// testRunDir stays set until the process's finished callback has had its chance to apply fixes.
+		if(testRunDir == null && !busy && pending.isEmpty() && (launcher == null || !launcher.isRunning())) {
+			fixingTests = false;
 		}
 	}
 
@@ -402,7 +448,13 @@ public class RunController {
 						launch(pending.remove(0));
 						return;
 					}
+					boolean again = fixingTests && fixAndRerun();
+					List<String> failed = again ? junitPane.failedSpecs() : null;
 					finishTestRun();
+					if(again && failed != null && !failed.isEmpty()) {
+						runSpecs(failed, true);
+						return;
+					}
 					done();
 				});
 			}
@@ -420,6 +472,7 @@ public class RunController {
 			testRunDir.mkdirs();
 		}
 		parsedReports.clear();
+		// Each run replaces the previous results; re-running failures must not accumulate stale ones.
 		allResults.clear();
 		junitPane.beginLive();
 		junitTab.setText("JUnit");
@@ -493,6 +546,111 @@ public class RunController {
 		}
 	}
 
+	// One fix round: when there are still failures and the last round made progress, update their expected values.
+	// Returns true when the failed tests should be run again.
+	boolean fixAndRerun() {
+		int failed = junitPane.failures();
+		String signatures = failureSignatures();
+		FixOutcome outcome = fixOutcome(failed, fixRound, signatures, fixSignatures, fixSeen);
+		if(outcome == FixOutcome.PASSED) {
+			console.append("Fixing tests: all tests pass.\n", false);
+			fixingTests = false;
+			return false;
+		}
+		if(outcome == FixOutcome.ROUND_LIMIT) {
+			console.append("Fixing tests stopped after " + fixRound + " rounds; " + failed + " test(s) still fail.\n", true);
+			fixingTests = false;
+			return false;
+		}
+		if(outcome == FixOutcome.REPEATED) {
+			console.append("Fixing tests stopped: no progress (" + failed + " test(s) still fail).\n", true);
+			fixingTests = false;
+			return false;
+		}
+		int fixed = applyFixes();
+		if(fixed == 0) {
+			console.append("Fixing tests stopped: no assertion expected values could be updated (" + failed + " test(s) still fail).\n", true);
+			fixingTests = false;
+			return false;
+		}
+		fixRound++;
+		fixSignatures = signatures;
+		fixSeen.add(signatures);
+		console.append("Fixing tests: updated " + fixed + " expected value(s); re-running " + failed + " failed test(s)...\n", false);
+		return true;
+	}
+
+	enum FixOutcome {
+		CONTINUE, PASSED, ROUND_LIMIT, REPEATED
+	}
+
+	// Decides whether a round can make progress before any source is touched.
+	static FixOutcome fixOutcome(int failed, int round, String signatures, String previous, Set<String> seen) {
+		if(failed == 0) {
+			return FixOutcome.PASSED;
+		}
+		if(round >= MAX_FIX_ROUNDS) {
+			return FixOutcome.ROUND_LIMIT;
+		}
+		if(signatures.equals(previous) || seen.contains(signatures)) {
+			return FixOutcome.REPEATED;
+		}
+		return FixOutcome.CONTINUE;
+	}
+
+	// A stable description of the current failures; when it repeats after a fix round, that round made no progress.
+	String failureSignatures() {
+		return failureSignatures(allResults);
+	}
+
+	static String failureSignatures(List<TestResult> results) {
+		List<String> keys = new ArrayList<String>();
+		for(TestResult result : results) {
+			if(result.bad()) {
+				keys.add(result.className + "#" + result.name + "\n" + result.status + "\n" + result.message);
+			}
+		}
+		Collections.sort(keys);
+		return String.join("\n--\n", keys);
+	}
+
+	// Replaces the expected values of the failed assertions in their source files, saving open editors.
+	int applyFixes() {
+		Map<File, List<TestResult>> byFile = new LinkedHashMap<File, List<TestResult>>();
+		for(TestResult result : allResults) {
+			if(result.status != TestResult.FAILED) {
+				continue;
+			}
+			File file = project.sourceFor(result.className);
+			if(file != null) {
+				byFile.computeIfAbsent(file, f -> new ArrayList<TestResult>()).add(result);
+			}
+		}
+		int total = 0;
+		for(Map.Entry<File, List<TestResult>> entry : byFile.entrySet()) {
+			File file = entry.getKey();
+			EditorTab tab = tabFor(file);
+			try {
+				String source = tab != null ? tab.editor.getContent() : new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+				TestFixer.Result fixed = TestFixer.fix(source, entry.getValue());
+				if(!fixed.changed()) {
+					continue;
+				}
+				if(tab != null) {
+					tab.editor.replaceContentMinimal(fixed.content);
+					tab.save();
+				} else {
+					Files.write(file.toPath(), fixed.content.getBytes(StandardCharsets.UTF_8));
+				}
+				total += fixed.count;
+				console.append("Updated " + fixed.count + " expected value(s) in " + project.relative(file) + "\n", false);
+			} catch(IOException | RuntimeException e) {
+				console.append("Cannot update " + project.relative(file) + ": " + e + "\n", true);
+			}
+		}
+		return total;
+	}
+
 	void finishTestRun() {
 		if(testRunDir == null) {
 			return;
@@ -533,8 +691,10 @@ public class RunController {
 			files = TestFinder.findAll(project.sourceFolders);
 		}
 		if(files.isEmpty()) {
+			fixingTests = false;
 			console.append("No JUnit test classes found in " + project.name + "\n", true);
 			error("No JUnit test classes found in " + project.name);
+			done();
 			return;
 		}
 		List<String> specs = new ArrayList<String>();
@@ -560,20 +720,29 @@ public class RunController {
 
 	// specs: class names, or class#method for a single test
 	public void runSpecs(List<String> specs) {
+		runSpecs(specs, false);
+	}
+
+	// keepAllSpecs leaves "Re-run All" on the full suite when only the failures are being run.
+	void runSpecs(List<String> specs, boolean keepAllSpecs) {
 		if(project == null) {
 			error("Open a project first.");
+			done();
 			return;
 		}
 		if(specs.isEmpty()) {
+			fixingTests = false;
 			console.append("No tests to run\n", true);
+			done();
 			return;
 		}
-		lastLaunch = () -> runSpecs(specs);
-		if(!rerunningFailed) {
+		lastLaunch = () -> runSpecs(specs, keepAllSpecs);
+		if(!keepAllSpecs) {
 			allSpecs = specs;
 		}
 		build(() -> {
 			if(hasErrors()) {
+				fixingTests = false;
 				return;
 			}
 			List<String> four = new ArrayList<String>();
@@ -587,8 +756,7 @@ public class RunController {
 					four.add(spec);
 				}
 			}
-			stop();
-			pending.clear();
+			stopProcess();
 			File runDir = newRunDir();
 			if(!five.isEmpty()) {
 				pending.add(l -> l.junitCommand(five, true, runDir));
@@ -602,6 +770,11 @@ public class RunController {
 	}
 
 	public void stop() {
+		fixingTests = false;
+		stopProcess();
+	}
+
+	void stopProcess() {
 		pending.clear();
 		closeHotSwap();
 		if(launcher != null && launcher.isRunning()) {

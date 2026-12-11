@@ -126,6 +126,13 @@ public class Automation {
 		} else if(action.equals("test")) {
 			run.setIdleHook(finish);
 			run.runTests();
+		} else if(action.equals("fix")) {
+			run.setIdleHook(finish);
+			if(!run.fixTests()) {
+				// fixTests returned before starting, so nothing else will fire the idle hook
+				run.setIdleHook(null);
+				finish.run();
+			}
 		} else if(action.equals("testcursor")) {
 			run.setIdleHook(finish);
 			run.runTestAtCursor();
