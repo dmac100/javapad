@@ -123,6 +123,9 @@ public class Automation {
 		} else if(action.equals("run")) {
 			run.setIdleHook(finish);
 			run.runActive();
+		} else if(action.equals("profile")) {
+			run.setIdleHook(finish);
+			run.profileActive();
 		} else if(action.equals("test")) {
 			run.setIdleHook(finish);
 			run.runTests();

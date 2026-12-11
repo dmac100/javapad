@@ -8,6 +8,7 @@ import javapad.ui.editor.EditorTabs;
 import javapad.ui.pane.BottomTabs;
 import javapad.ui.pane.JUnitPane;
 import javapad.ui.pane.ProblemsPane;
+import javapad.ui.pane.ProfilePane;
 import javapad.ui.pane.SideTabs;
 import javapad.ui.terminal.ConsolePane;
 
@@ -38,6 +39,7 @@ import javapad.run.Launcher;
 import javapad.run.LiveTail;
 import javapad.run.MainFinder;
 import javapad.run.OutputListener;
+import javapad.run.Profile;
 import javapad.run.TestFinder;
 import javapad.run.TestFixer;
 import javapad.run.TestResult;
@@ -55,10 +57,12 @@ public class RunController {
 	private final ConsolePane console;
 	private final ProblemsPane problemsPane;
 	private final JUnitPane junitPane;
+	private final ProfilePane profilePane;
 	private final CodeAssist assist;
 	private final BottomTabs bottom;
 	private final BottomTabs.Tab consoleTab;
 	private final BottomTabs.Tab problemsTab;
+	private final BottomTabs.Tab profileTab;
 	private final SideTabs.Tab junitTab;
 	// Array failures report one differing element per round, so allow enough rounds for a whole array.
 	static final int MAX_FIX_ROUNDS = 100;
@@ -90,19 +94,23 @@ public class RunController {
 	// connected to the running main program while hot swap is on; null otherwise
 	private HotSwap hotSwap;
 	private boolean hotSwapOn = HotSwap.enabled();
+	// the recording of the running profiled program; null when it is not a profile run
+	private File profileRecording;
 
-	public RunController(Display display, Shell shell, EditorTabs editors, ConsolePane console, ProblemsPane problemsPane, JUnitPane junitPane, CodeAssist assist,
-		BottomTabs bottom, BottomTabs.Tab consoleTab, BottomTabs.Tab problemsTab, SideTabs.Tab junitTab, Supplier<File> currentFile, Runnable beforeBuild, Consumer<String> errorSink) {
+	public RunController(Display display, Shell shell, EditorTabs editors, ConsolePane console, ProblemsPane problemsPane, JUnitPane junitPane, ProfilePane profilePane, CodeAssist assist,
+		BottomTabs bottom, BottomTabs.Tab consoleTab, BottomTabs.Tab problemsTab, BottomTabs.Tab profileTab, SideTabs.Tab junitTab, Supplier<File> currentFile, Runnable beforeBuild, Consumer<String> errorSink) {
 		this.display = display;
 		this.shell = shell;
 		this.editors = editors;
 		this.console = console;
 		this.problemsPane = problemsPane;
 		this.junitPane = junitPane;
+		this.profilePane = profilePane;
 		this.assist = assist;
 		this.bottom = bottom;
 		this.consoleTab = consoleTab;
 		this.problemsTab = problemsTab;
+		this.profileTab = profileTab;
 		this.junitTab = junitTab;
 		this.currentFile = currentFile;
 		this.beforeBuild = beforeBuild;
@@ -334,6 +342,49 @@ public class RunController {
 			runTestsIn(f);
 			return;
 		}
+		List<MainFinder.Main> mains = mainsFor(f);
+		if(mains.isEmpty()) {
+			error("No class with a main method found in " + project.name);
+			return;
+		}
+		runOneOf(mains);
+	}
+
+	// Profiles the main class of the active file, or else the project's.
+	public void profileActive() {
+		profileFrom(currentFile.get());
+	}
+
+	// Profiles a main class, recording its method timings to show in the Profile tab.
+	public void profileFrom(File f) {
+		if(project == null) {
+			error("Open a project first.");
+			return;
+		}
+		beforeBuild.run();
+		List<MainFinder.Main> mains = mainsFor(f);
+		if(mains.isEmpty()) {
+			error("No class with a main method found in " + project.name);
+			return;
+		}
+		runOneOf(mains, true);
+	}
+
+	public void profileMainClass() {
+		if(project == null) {
+			error("Open a project first.");
+			return;
+		}
+		List<MainFinder.Main> mains = allMains();
+		if(mains.isEmpty()) {
+			error("No class with a main method found in " + project.name);
+			return;
+		}
+		runOneOf(mains, true);
+	}
+
+	// The mains the file has, or else the project's.
+	List<MainFinder.Main> mainsFor(File f) {
 		List<MainFinder.Main> mains = new ArrayList<MainFinder.Main>();
 		if(f != null && f.isFile() && f.getName().endsWith(".java")) {
 			EditorTab tab = tabFor(f);
@@ -342,11 +393,7 @@ public class RunController {
 		if(mains.isEmpty()) {
 			mains = allMains();
 		}
-		if(mains.isEmpty()) {
-			error("No class with a main method found in " + project.name);
-			return;
-		}
-		runOneOf(mains);
+		return mains;
 	}
 
 	EditorTab tabFor(File f) {
@@ -371,6 +418,10 @@ public class RunController {
 
 	// Runs the only candidate, or asks which one; the last choice is offered first.
 	void runOneOf(List<MainFinder.Main> mains) {
+		runOneOf(mains, false);
+	}
+
+	void runOneOf(List<MainFinder.Main> mains, boolean profile) {
 		MainFinder.Main pick = mains.get(0);
 		if(mains.size() > 1) {
 			List<MainFinder.Main> ordered = new ArrayList<MainFinder.Main>(mains);
@@ -380,13 +431,13 @@ public class RunController {
 			for(MainFinder.Main m : ordered) {
 				labels.add(m.label());
 			}
-			String choice = ChoiceDialog.choose(shell, "Run which main class?", labels);
+			String choice = ChoiceDialog.choose(shell, profile ? "Profile which main class?" : "Run which main class?", labels);
 			if(choice == null) {
 				return;
 			}
 			pick = ordered.get(labels.indexOf(choice));
 		}
-		launchMain(pick);
+		launchMain(pick, profile);
 	}
 
 	void runMainClass() {
@@ -403,15 +454,75 @@ public class RunController {
 	}
 
 	void launchMain(MainFinder.Main main) {
+		launchMain(main, false);
+	}
+
+	void launchMain(MainFinder.Main main, boolean profile) {
 		String cls = main.className;
-		lastLaunch = () -> launchMain(main);
+		if(!profile) {
+			lastLaunch = () -> launchMain(main);
+		}
 		settings.setLastMain(cls);
+		File recording = profile ? newProfileFile() : null;
 		build(() -> {
 			if(hasErrors()) {
 				return;
 			}
-			startProcess(l -> withHotSwap(l.mainCommand(cls, settings.getVmArgs(cls), settings.getArgs(cls))));
+			if(profile) {
+				console.append("Profiling " + cls + ": the profile opens when the program exits.\n", false);
+				profileRecording = recording;
+				startProcess(l -> l.profileCommand(cls, settings.getVmArgs(cls), settings.getArgs(cls), recording));
+			} else {
+				startProcess(l -> withHotSwap(l.mainCommand(cls, settings.getVmArgs(cls), settings.getArgs(cls))));
+			}
 		});
+	}
+
+	// A recording path without commas, which the JFR launch option cannot take.
+	File newProfileFile() {
+		try {
+			File dir = Files.createTempDirectory("javapad-profile").toFile();
+			return new File(dir, "profile.jfr");
+		} catch(IOException e) {
+			File dir = new File(project.root, ".javapad/profile");
+			dir.mkdirs();
+			return new File(dir, "profile.jfr");
+		}
+	}
+
+	// Reads the recording off the UI thread and shows its method timings.
+	void showProfile(File recording) {
+		if(!recording.isFile()) {
+			console.append("No profile was written: the program may have been stopped.\n", true);
+			return;
+		}
+		console.append("Reading the profile...\n", false);
+		Thread t = new Thread(() -> {
+			Profile parsed = null;
+			String failure = null;
+			try {
+				parsed = Profile.read(recording);
+				recording.delete();
+				recording.getParentFile().delete();
+			} catch(Exception e) {
+				failure = String.valueOf(e);
+			}
+			Profile result = parsed;
+			String error = failure;
+			display.asyncExec(() -> {
+				if(profilePane.getControl().isDisposed()) {
+					return;
+				}
+				if(result == null) {
+					console.append("Cannot read the profile: " + error + "\n", true);
+					return;
+				}
+				profilePane.setProfile(result);
+				bottom.show(profileTab);
+			});
+		}, "profile");
+		t.setDaemon(true);
+		t.start();
 	}
 
 	void startProcess(Function<Launcher, List<String>> command) {
@@ -444,6 +555,11 @@ public class RunController {
 					}
 					closeHotSwap();
 					collectReports();
+					File recording = profileRecording;
+					profileRecording = null;
+					if(recording != null) {
+						showProfile(recording);
+					}
 					if(!pending.isEmpty()) {
 						launch(pending.remove(0));
 						return;

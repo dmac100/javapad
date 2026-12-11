@@ -26,6 +26,7 @@ import javapad.ui.pane.CallHierarchyPane;
 import javapad.ui.pane.JUnitPane;
 import javapad.ui.pane.OutlinePane;
 import javapad.ui.pane.ProblemsPane;
+import javapad.ui.pane.ProfilePane;
 import javapad.ui.pane.ProjectTree;
 import javapad.ui.pane.SearchPane;
 import javapad.ui.pane.SideTabs;
@@ -93,6 +94,8 @@ public class MainWindow {
 	public final BottomTabs.Tab callTab;
 	final BottomTabs.Tab historyTab;
 	public final BottomTabs.Tab searchTab;
+	public final BottomTabs.Tab profileTab;
+	final ProfilePane profilePane;
 	final BottomTabs.Tab terminalTab;
 	final BottomTabs.Tab chatTab;
 	public final ChatPane chat;
@@ -172,6 +175,8 @@ public class MainWindow {
 		junitTab = sideTabs.add("JUnit", junitPane.getControl());
 		callPane = new CallHierarchyPane(bottom, theme);
 		callTab = bottomTabs.add("call", "Call Hierarchy", callPane.getControl(), false);
+		profilePane = new ProfilePane(bottom, theme);
+		profileTab = bottomTabs.add("profile", "Profile", profilePane.getControl(), false);
 		searchPane = new SearchPane(bottom, theme);
 		searchTab = bottomTabs.add("search", "Search", searchPane.getControl(), false);
 		searchPane.setOpener((f, line, column, length) -> openMatch(f, line, column, length));
@@ -210,7 +215,7 @@ public class MainWindow {
 		windowControls(left, SIDE);
 		windowControls(bottom, BOTTOM);
 		editors.setWindowControls(controls(EDITOR));
-		run = new RunController(display, shell, editors, console, problemsPane, junitPane, assist, bottomTabs, consoleTab, problemsTab, junitTab, () -> currentFile(), () -> refreshSources(), m -> error(m));
+		run = new RunController(display, shell, editors, console, problemsPane, junitPane, profilePane, assist, bottomTabs, consoleTab, problemsTab, profileTab, junitTab, () -> currentFile(), () -> refreshSources(), m -> error(m));
 		importActions = new ImportActions(shell, assist, () -> project);
 		refactorActions = new RefactorActions(shell, assist);
 		menus.addToolItems(toolbar);
@@ -232,6 +237,7 @@ public class MainWindow {
 			}
 		});
 		junitPane.setOpener(l -> openLine(l));
+		profilePane.setOpener(l -> openLine(l));
 		junitPane.setRunner(specs -> run.runSpecs(specs));
 		junitPane.setToolbar(() -> run.rerunAll(), () -> run.rerunFailed(), () -> run.stop(), () -> run.testsRunning(), () -> run.hasTestRun());
 		junitPane.setFixHandler(() -> run.fixTests());
@@ -550,6 +556,8 @@ public class MainWindow {
 		junitPane.setProject(project);
 		junitPane.clear();
 		junitTab.setText("JUnit");
+		profilePane.setProject(project);
+		profilePane.clear();
 		problemsPane.setProblems(new ArrayList<Problem>());
 		editors.setProblems(new ArrayList<Problem>());
 		console.clear();

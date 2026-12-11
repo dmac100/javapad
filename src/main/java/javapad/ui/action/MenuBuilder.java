@@ -226,6 +226,8 @@ public class MenuBuilder {
 		menuItem(runMenu, "Build and Run", 0, () -> w.run.runActive());
 		menuItem(runMenu, "Run", SWT.MOD1 | 'R', () -> w.run.runActive());
 		menuItem(runMenu, "Run Main Class...", 0, () -> w.run.runMainClass());
+		menuItem(runMenu, "Profile", 0, () -> w.run.profileActive());
+		menuItem(runMenu, "Profile Main Class...", 0, () -> w.run.profileMainClass());
 		menuItem(runMenu, "Run Tests", SWT.MOD1 | SWT.F11, () -> w.run.runTests());
 		menuItem(runMenu, "Fix Tests", 0, () -> w.run.fixTests());
 		menuItem(runMenu, "Run Test at Cursor", SWT.MOD1 | SWT.ALT | 'R', () -> w.run.runTestAtCursor());

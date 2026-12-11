@@ -60,11 +60,24 @@ public class Launcher {
 	}
 
 	public List<String> mainCommand(String className, String vmArgs, String args) {
+		return mainCommand(className, vmArgs, args, null);
+	}
+
+	// Runs with Java Flight Recorder, which writes the recording when the JVM exits.
+	public List<String> profileCommand(String className, String vmArgs, String args, File recording) {
+		return mainCommand(className, vmArgs, args,
+			"-XX:StartFlightRecording=filename=" + recording.getAbsolutePath() + ",settings=profile,dumponexit=true");
+	}
+
+	List<String> mainCommand(String className, String vmArgs, String args, String vmOption) {
 		List<String> cmd = new ArrayList<String>();
 		cmd.add(javaExecutable());
 		addOpens(cmd);
 		if(project.preview) {
 			cmd.add("--enable-preview");
+		}
+		if(vmOption != null) {
+			cmd.add(vmOption);
 		}
 		cmd.addAll(splitArgs(vmArgs));
 		cmd.add("-cp");
