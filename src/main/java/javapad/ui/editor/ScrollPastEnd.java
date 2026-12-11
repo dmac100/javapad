@@ -99,6 +99,10 @@ final class ScrollPastEnd {
 			return;
 		}
 		int maximum = bar.getMaximum();
+		// The document got shorter: StyledText may have clamped the view before we add the page back.
+		int oldMax = base >= 0 ? Math.max(0, base - bar.getThumb()) : 0;
+		boolean shrank = base >= 0 && maximum < base + extra;
+		boolean atEnd = wanted >= oldMax;
 		if(base < 0 || maximum != base + extra) {
 			base = maximum;
 			extra = 0;
@@ -112,6 +116,11 @@ final class ScrollPastEnd {
 				adjusting = false;
 			}
 			extra = page;
+		}
+		if(shrank && atEnd && extra > 0 && text.getTopPixel() < maxSelection()) {
+			// keep the view where it was, as far as the shorter document allows, instead of moving it
+			scrollTo(Math.min(wanted, maxSelection()));
+			return;
 		}
 		if(extra > 0) {
 			// keys and caret movement scroll without a Selection event, so follow the view here
