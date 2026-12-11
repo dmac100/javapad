@@ -208,6 +208,10 @@ public class LibrarySource {
 			if(attached != null) {
 				found.add(attached);
 			}
+			// the project's own classes are compiled from its source folders
+			if(container.equals(project.outputFolder)) {
+				found.addAll(project.sourceFolders);
+			}
 			if(container.isFile()) {
 				String base = container.getName().replaceFirst("\\.(jar|zip)$", "");
 				for(String suffix : new String[] {"-sources.jar", "-sources.zip", "-src.jar", "-src.zip", "-source.jar"}) {

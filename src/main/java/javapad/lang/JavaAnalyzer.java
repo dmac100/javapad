@@ -94,9 +94,6 @@ public class JavaAnalyzer {
 		options.add("-Xlint:none");
 		options.add("-XDshould-stop.at=FLOW");
 		options.add("-XDshould-stop.ifError=FLOW");
-		// Prefer a project's source over its compiled class when both are found, so
-		// elements keep the names declared in the source (tooltips, navigation).
-		options.add("-Xprefer:source");
 		options.add("-cp");
 		options.add(project.classpathString());
 		StringBuilder sourcePath = new StringBuilder();
