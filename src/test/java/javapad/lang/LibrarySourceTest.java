@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -61,13 +62,17 @@ public class LibrarySourceTest {
 	}
 
 	// looks up what the "^" is on in a class that uses the library
-	private LibrarySource.View view(EclipseProject project, String body) throws IOException {
+	private LibrarySource.Ref ref(EclipseProject project, String body) throws IOException {
 		String marked = "import lib.Tool;\n\nclass Use {\n\tvoid f(Tool<String> t) {\n\t\t" + body + "\n\t}\n}\n";
 		String text = marked.replace("^", "");
 		JavaAnalyzer.Result r = new JavaAnalyzer(project).analyze(new File(temp.getRoot(), "Use.java"), text);
 		LibrarySource.Ref ref = LibrarySource.refOf(r, Navigator.elementAt(r, marked.indexOf('^')));
 		assertNotNull(ref);
-		LibrarySource.View v = LibrarySource.find(project, ref, new File(temp.getRoot(), "cache"));
+		return ref;
+	}
+
+	private LibrarySource.View view(EclipseProject project, String body) throws IOException {
+		LibrarySource.View v = LibrarySource.find(project, ref(project, body), new File(temp.getRoot(), "cache"));
 		assertNotNull(v);
 		return v;
 	}
@@ -99,6 +104,14 @@ public class LibrarySourceTest {
 		assertEquals("public Tool() {", lineOf(view(project(), "new To^ol<String>();")));
 		assertEquals("public void run(String... names) {", lineOf(view(project(), "new Tool.Part().ru^n();")));
 		assertEquals("public class Tool<T> {", lineOf(view(project(), "To^ol<String> u = null;")));
+	}
+
+	@Test
+	public void parameterNamesComeFromTheSources() throws IOException {
+		zipSources(new File(temp.getRoot(), "tool-sources.jar"), "lib/Tool.java");
+		assertEquals(Arrays.asList("a"), LibrarySource.parameterNames(project(), ref(project(), "t.sh^ow(2);")));
+		assertEquals(Arrays.asList("value"), LibrarySource.parameterNames(project(), ref(project(), "t.sh^ow(\"x\");")));
+		assertEquals(Arrays.asList("names"), LibrarySource.parameterNames(project(), ref(project(), "new Tool.Part().ru^n();")));
 	}
 
 	@Test

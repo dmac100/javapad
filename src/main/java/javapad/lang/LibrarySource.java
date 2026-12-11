@@ -289,6 +289,61 @@ public class LibrarySource {
 
 	// {line, column}, both from 1, of the member (or else its class) in the source; null when the class is not in it.
 	static int[] locate(String text, Ref ref) {
+		TypeInSource in = findType(text, ref);
+		if(in == null) {
+			return null;
+		}
+		Tree member = ref.member == null ? null : findMember(in.type, ref, in.variables);
+		Tree target = member != null ? member : in.type;
+		String name = member == null || ref.member.equals("<init>") ? in.type.getSimpleName().toString() : ref.member;
+		long start = in.positions.getStartPosition(in.unit, target);
+		// look for the name after the annotations, which may mention it too
+		Tree modifiers = target instanceof ClassTree ? ((ClassTree)target).getModifiers()
+			: target instanceof MethodTree ? ((MethodTree)target).getModifiers() : ((VariableTree)target).getModifiers();
+		long after = Math.max(start, in.positions.getEndPosition(in.unit, modifiers));
+		int offset = word(text, name, (int)after);
+		if(offset < 0) {
+			offset = (int)start;
+		}
+		LineMap map = in.unit.getLineMap();
+		long line = map.getLineNumber(offset);
+		return new int[] {(int)line, offset - (int)map.getStartPosition(line) + 1};
+	}
+
+	// The parameter names the method's source declares, or null when no source of it is found.
+	public static List<String> parameterNames(EclipseProject project, Ref ref) {
+		if(ref == null || !ref.method || ref.member == null) {
+			return null;
+		}
+		File container = ref.module != null ? null : containerOf(project, ref);
+		if(ref.module == null && container == null) {
+			return null;
+		}
+		String path = ref.topLevel.replace('.', '/') + ".java";
+		for(File sources : sourcesFor(project, container)) {
+			String text = read(sources, ref.module, path);
+			TypeInSource in = text == null ? null : findType(text, ref);
+			Tree member = in == null ? null : findMember(in.type, ref, in.variables);
+			if(member instanceof MethodTree) {
+				List<String> names = new ArrayList<String>();
+				for(VariableTree p : ((MethodTree)member).getParameters()) {
+					names.add(p.getName().toString());
+				}
+				return names;
+			}
+		}
+		return null;
+	}
+
+	// The class a Ref names in a source text, with what is needed to look up its positions.
+	static final class TypeInSource {
+		CompilationUnitTree unit;
+		ClassTree type;
+		Set<String> variables;
+		SourcePositions positions;
+	}
+
+	private static TypeInSource findType(String text, Ref ref) {
 		JavaCompiler compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
 		if(compiler == null) {
 			return null;
@@ -304,25 +359,15 @@ public class LibrarySource {
 			SourcePositions positions = Trees.instance(task).getSourcePositions();
 			for(CompilationUnitTree unit : task.parse()) {
 				Set<String> variables = new HashSet<String>();
-				ClassTree found = findClass(unit.getTypeDecls(), ref.classes, 0, variables);
-				if(found == null) {
-					continue;
+				ClassTree type = findClass(unit.getTypeDecls(), ref.classes, 0, variables);
+				if(type != null) {
+					TypeInSource in = new TypeInSource();
+					in.unit = unit;
+					in.type = type;
+					in.variables = variables;
+					in.positions = positions;
+					return in;
 				}
-				Tree member = ref.member == null ? null : findMember(found, ref, variables);
-				Tree target = member != null ? member : found;
-				String name = member == null || ref.member.equals("<init>") ? found.getSimpleName().toString() : ref.member;
-				long start = positions.getStartPosition(unit, target);
-				// look for the name after the annotations, which may mention it too
-				Tree modifiers = target instanceof ClassTree ? ((ClassTree)target).getModifiers()
-					: target instanceof MethodTree ? ((MethodTree)target).getModifiers() : ((VariableTree)target).getModifiers();
-				long after = Math.max(start, positions.getEndPosition(unit, modifiers));
-				int offset = word(text, name, (int)after);
-				if(offset < 0) {
-					offset = (int)start;
-				}
-				LineMap map = unit.getLineMap();
-				long line = map.getLineNumber(offset);
-				return new int[] {(int)line, offset - (int)map.getStartPosition(line) + 1};
 			}
 		} catch(Exception | StackOverflowError e) {
 			return null;

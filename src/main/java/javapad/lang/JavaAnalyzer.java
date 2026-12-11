@@ -39,6 +39,7 @@ public class JavaAnalyzer {
 		public Elements elements;
 		public Types types;
 		public String text;
+		public EclipseProject project;
 		public List<Diagnostic<? extends JavaFileObject>> diagnostics;
 
 		public TreePath pathAt(int position) {
@@ -93,6 +94,9 @@ public class JavaAnalyzer {
 		options.add("-Xlint:none");
 		options.add("-XDshould-stop.at=FLOW");
 		options.add("-XDshould-stop.ifError=FLOW");
+		// Prefer a project's source over its compiled class when both are found, so
+		// elements keep the names declared in the source (tooltips, navigation).
+		options.add("-Xprefer:source");
 		options.add("-cp");
 		options.add(project.classpathString());
 		StringBuilder sourcePath = new StringBuilder();
@@ -131,6 +135,7 @@ public class JavaAnalyzer {
 			r.elements = task.getElements();
 			r.types = task.getTypes();
 			r.text = text;
+			r.project = project;
 			r.diagnostics = diagnostics.getDiagnostics();
 			return r;
 		} catch(Exception | StackOverflowError e) {

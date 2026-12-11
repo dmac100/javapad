@@ -20,6 +20,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import java.util.ArrayList;
 import java.util.List;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
@@ -140,16 +141,44 @@ public class Navigator {
 			if(m.getKind() != ElementKind.CONSTRUCTOR) {
 				sb.append(Names.shorten(returns.toString())).append(' ');
 			}
+			List<String> names = parameterNames(r, m);
 			if(resolved != null) {
-				sb.append(CodeModel.methodDisplay(m, resolved.getParameterTypes()));
+				sb.append(CodeModel.methodDisplay(m, resolved.getParameterTypes(), names));
 			} else {
-				sb.append(CodeModel.methodDisplay(m, r.elements, r.types, false));
+				sb.append(CodeModel.methodDisplay(m, r.elements, r.types, false, names));
 			}
 		} else {
 			sb.append(describe(e, r));
 		}
 		String result = sb.toString().trim();
 		return result.isEmpty() ? null : result;
+	}
+
+	// The parameter names of the method, taken from the source of its class when the class file has none.
+	static List<String> parameterNames(JavaAnalyzer.Result r, ExecutableElement m) {
+		List<String> names = new ArrayList<String>();
+		boolean missing = false;
+		for(VariableElement p : m.getParameters()) {
+			String name = p.getSimpleName().toString();
+			// class files compiled without -parameters name them arg0, arg1, ...
+			if(name.matches("arg\\d+")) {
+				names.add(null);
+				missing = true;
+			} else {
+				names.add(name);
+			}
+		}
+		if(missing && r.project != null) {
+			List<String> fromSource = LibrarySource.parameterNames(r.project, LibrarySource.refOf(r, m));
+			if(fromSource != null) {
+				for(int i = 0; i < names.size() && i < fromSource.size(); i++) {
+					if(names.get(i) == null) {
+						names.set(i, fromSource.get(i));
+					}
+				}
+			}
+		}
+		return names;
 	}
 
 	// Where the element is declared in source, or null when it comes from a library.
