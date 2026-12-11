@@ -46,6 +46,7 @@ public class MenuBuilder {
 		new ToolItem(bar, SWT.SEPARATOR);
 		item(bar, "Build", Icons.BUILD, () -> w.run.build(null));
 		item(bar, "Run", Icons.RUN, () -> w.run.runActive());
+		item(bar, "Debug", Icons.DEBUG, () -> w.run.debugActive());
 		item(bar, "Run Tests", Icons.TESTS, () -> w.run.runTests());
 		stopItem = item(bar, "Stop", Icons.STOP, () -> w.run.stop());
 		stopItem.setEnabled(false);
@@ -178,6 +179,7 @@ public class MenuBuilder {
 		menuItem(show, "Outline", 0, () -> w.showOutline());
 		menuItem(show, "Problems", 0, () -> w.bottomTabs.show(w.problemsTab));
 		menuItem(show, "Console", 0, () -> w.bottomTabs.show(w.consoleTab));
+		menuItem(show, "Debug", 0, () -> w.bottomTabs.show(w.debugTab));
 		menuItem(show, "JUnit", 0, () -> w.showJUnit());
 		menuItem(show, "Call Hierarchy", 0, () -> w.bottomTabs.show(w.callTab));
 		menuItem(show, "Search", 0, () -> w.bottomTabs.show(w.searchTab));
@@ -218,12 +220,20 @@ public class MenuBuilder {
 		menuItem(runMenu, "Build and Run", 0, () -> w.run.runActive());
 		menuItem(runMenu, "Run", SWT.MOD1 | 'R', () -> w.run.runActive());
 		menuItem(runMenu, "Run Main Class...", 0, () -> w.run.runMainClass());
+		menuItem(runMenu, "Debug", SWT.F9, () -> w.run.debugActive());
 		menuItem(runMenu, "Run Tests", SWT.MOD1 | SWT.F11, () -> w.run.runTests());
 		menuItem(runMenu, "Run Test at Cursor", SWT.MOD1 | SWT.ALT | 'R', () -> w.run.runTestAtCursor());
 		menuItem(runMenu, "Re-run All Tests", 0, () -> w.run.rerunAll());
 		menuItem(runMenu, "Re-run Failed Tests", 0, () -> w.run.rerunFailed());
 		menuItem(runMenu, "Program Arguments...", 0, () -> w.editArguments());
 		menuItem(runMenu, "Stop", 0, () -> w.run.stop());
+		new MenuItem(runMenu, SWT.SEPARATOR);
+		menuItem(runMenu, "Toggle Breakpoint", SWT.MOD1 | SWT.SHIFT | 'B', () -> w.run.toggleBreakpoint());
+		menuItem(runMenu, "Continue", SWT.F8, () -> w.run.resumeDebug());
+		menuItem(runMenu, "Step Into", SWT.SHIFT | SWT.F5, () -> w.run.stepInto());
+		menuItem(runMenu, "Step Over", SWT.F6, () -> w.run.stepOver());
+		menuItem(runMenu, "Step Out", SWT.F7, () -> w.run.stepOut());
+		new MenuItem(runMenu, SWT.SEPARATOR);
 		MenuItem hotSwapItem = new MenuItem(runMenu, SWT.CHECK);
 		hotSwapItem.setText("Hot Swap on Save");
 		hotSwapItem.setSelection(w.run.hotSwapOn());

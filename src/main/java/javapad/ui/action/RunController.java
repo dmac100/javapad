@@ -3,15 +3,18 @@ package javapad.ui.action;
 import javapad.ui.FileUtil;
 import javapad.ui.dialog.ChoiceDialog;
 import javapad.ui.editor.CodeAssist;
+import javapad.ui.editor.CodeEditor;
 import javapad.ui.editor.EditorTab;
 import javapad.ui.editor.EditorTabs;
 import javapad.ui.pane.BottomTabs;
+import javapad.ui.pane.DebugPane;
 import javapad.ui.pane.JUnitPane;
 import javapad.ui.pane.ProblemsPane;
 import javapad.ui.pane.SideTabs;
 import javapad.ui.terminal.ConsolePane;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,6 +31,8 @@ import java.util.function.Supplier;
 import javapad.build.ProjectCompiler;
 import javapad.model.EclipseProject;
 import javapad.model.Problem;
+import javapad.run.Breakpoints;
+import javapad.run.Debugger;
 import javapad.run.HotSwap;
 import javapad.run.JUnitReport;
 import javapad.run.LaunchSettings;
@@ -39,6 +44,7 @@ import javapad.run.TestFinder;
 import javapad.run.TestResult;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.ToolItem;
@@ -55,7 +61,9 @@ public class RunController {
 	private final BottomTabs bottom;
 	private final BottomTabs.Tab consoleTab;
 	private final BottomTabs.Tab problemsTab;
+	private final BottomTabs.Tab debugTab;
 	private final SideTabs.Tab junitTab;
+	private final DebugPane debugPane;
 	// repeats the last main class or test run; null until something has been launched
 	private Runnable lastLaunch;
 	// the tests of the last test run that was not a re-run of failures, for "Re-run All"
@@ -79,9 +87,18 @@ public class RunController {
 	// connected to the running main program while hot swap is on; null otherwise
 	private HotSwap hotSwap;
 	private boolean hotSwapOn = HotSwap.enabled();
+	// the breakpoints of every file, shared with the editors
+	private final Breakpoints breakpoints = new Breakpoints();
+	// the debug session of the running program, null when it was not started for debugging
+	private Debugger debugger;
+	// the editor showing the line the program is stopped at
+	private EditorTab stoppedTab;
+	// bumped on every new or closed session, so callbacks of an old one change nothing
+	private int debugGeneration;
 
 	public RunController(Display display, Shell shell, EditorTabs editors, ConsolePane console, ProblemsPane problemsPane, JUnitPane junitPane, CodeAssist assist,
-		BottomTabs bottom, BottomTabs.Tab consoleTab, BottomTabs.Tab problemsTab, SideTabs.Tab junitTab, Supplier<File> currentFile, Runnable beforeBuild, Consumer<String> errorSink) {
+		BottomTabs bottom, BottomTabs.Tab consoleTab, BottomTabs.Tab problemsTab, BottomTabs.Tab debugTab, SideTabs.Tab junitTab, DebugPane debugPane,
+		Supplier<File> currentFile, Runnable beforeBuild, Consumer<String> errorSink) {
 		this.display = display;
 		this.shell = shell;
 		this.editors = editors;
@@ -92,7 +109,9 @@ public class RunController {
 		this.bottom = bottom;
 		this.consoleTab = consoleTab;
 		this.problemsTab = problemsTab;
+		this.debugTab = debugTab;
 		this.junitTab = junitTab;
+		this.debugPane = debugPane;
 		this.currentFile = currentFile;
 		this.beforeBuild = beforeBuild;
 		this.errorSink = errorSink;
@@ -102,6 +121,7 @@ public class RunController {
 		this.project = project;
 		this.settings = settings;
 		lastLaunch = null;
+		closeDebugger();
 	}
 
 	void setStopItem(ToolItem item) {
@@ -266,6 +286,217 @@ public class RunController {
 		}
 	}
 
+	// ---- debugging ----
+
+	// Adds the debug agent to a main program's command and starts the debugger on it.
+	List<String> withDebugger(List<String> command) {
+		closeHotSwap();
+		closeDebugger();
+		if(HotSwap.hasAgent(command)) {
+			console.append("Not debugging: the VM arguments already start a debugger\n", true);
+			return command;
+		}
+		int generation = ++debugGeneration;
+		Debugger d = new Debugger(breakpoints, new Debugger.SourceLocator() {
+			public File fileFor(String className, String sourceName) {
+				if(project == null) {
+					return null;
+				}
+				File found = project.sourceFor(className);
+				if(found == null && sourceName != null && !sourceName.isEmpty()) {
+					int inner = className.indexOf('$');
+					found = project.findSource(inner < 0 ? className : className.substring(0, inner), sourceName);
+				}
+				return found;
+			}
+
+			public String classNameFor(File file) {
+				return classNameOf(file);
+			}
+		}, debugListener(generation));
+		debugger = d;
+		debugPane.running();
+		List<String> result = new ArrayList<String>(command);
+		result.add(1, d.agentArgument());
+		d.attach();
+		return result;
+	}
+
+	// The class a source file declares; also when the project folder or the file was reached through a link, which
+	// makes the editor's canonical path differ from the source folder's.
+	String classNameOf(File file) {
+		if(project == null) {
+			return null;
+		}
+		String name = project.classNameOf(file);
+		if(name != null) {
+			return name;
+		}
+		try {
+			String path = file.getCanonicalFile().getPath();
+			for(File src : project.sourceFolders) {
+				String base = src.getCanonicalFile().getPath() + File.separator;
+				if(path.startsWith(base) && path.endsWith(".java")) {
+					return path.substring(base.length(), path.length() - 5).replace(File.separatorChar, '.');
+				}
+			}
+		} catch(IOException e) {
+			// an unreadable path declares nothing
+		}
+		return null;
+	}
+
+	Debugger.Listener debugListener(int generation) {
+		return new Debugger.Listener() {
+			public void output(String text, boolean error) {
+				display.asyncExec(() -> {
+					if(generation == debugGeneration && !console.getControl().isDisposed()) {
+						console.append(text, error);
+					}
+				});
+			}
+
+			public void stopped(Debugger.State state) {
+				display.asyncExec(() -> {
+					if(generation == debugGeneration) {
+						showStopped(state);
+					}
+				});
+			}
+
+			public void resumed() {
+				display.asyncExec(() -> {
+					if(generation == debugGeneration) {
+						debugPane.running();
+						clearExecutionLine();
+					}
+				});
+			}
+
+			public void finished() {
+				display.asyncExec(() -> {
+					if(generation == debugGeneration) {
+						debugFinished();
+					}
+				});
+			}
+		};
+	}
+
+	// Shows the stopped program: the Debug tab with the stack and variables, and the line it is at in its editor.
+	void showStopped(Debugger.State state) {
+		if(shell.isDisposed() || debugger == null) {
+			return;
+		}
+		debugPane.stopped(state, debugger);
+		bottom.show(debugTab);
+		Debugger.Frame top = state.frames.isEmpty() ? null : state.frames.get(0);
+		if(top == null) {
+			return;
+		}
+		console.append("Stopped at " + top.className + "." + top.method + " (" + top.sourceName + ":" + top.line + ")\n", false);
+		if(top.file != null) {
+			EditorTab tab = editors.open(top.file);
+			if(tab != null) {
+				clearExecutionLine();
+				stoppedTab = tab;
+				tab.editor.goTo(top.line, 1);
+				tab.editor.setExecutionLine(top.line);
+			}
+		}
+	}
+
+	void clearExecutionLine() {
+		if(stoppedTab != null) {
+			stoppedTab.editor.setExecutionLine(0);
+			stoppedTab = null;
+		}
+	}
+
+	// The program ended or the session was closed: forget the debugger and clear its views.
+	void debugFinished() {
+		debugGeneration++;
+		debugger = null;
+		debugPane.clear();
+		clearExecutionLine();
+	}
+
+	void closeDebugger() {
+		debugGeneration++;
+		if(debugger != null) {
+			debugger.close();
+			debugger = null;
+		}
+		clearExecutionLine();
+		if(debugPane != null && !debugPane.getControl().isDisposed()) {
+			debugPane.clear();
+		}
+	}
+
+	public void resumeDebug() {
+		if(debugger != null) {
+			debugger.resume();
+		}
+	}
+
+	public void stepInto() {
+		if(debugger != null) {
+			debugger.step(Debugger.STEP_INTO);
+		}
+	}
+
+	public void stepOver() {
+		if(debugger != null) {
+			debugger.step(Debugger.STEP_OVER);
+		}
+	}
+
+	public void stepOut() {
+		if(debugger != null) {
+			debugger.step(Debugger.STEP_OUT);
+		}
+	}
+
+	// The breakpoints of one file, for its editor.
+	public CodeEditor.BreakpointSource breakpointSource(File file) {
+		return new CodeEditor.BreakpointSource() {
+			public boolean isBreakpoint(int line) {
+				return breakpoints.contains(file, line);
+			}
+
+			public void toggle(int line) {
+				toggleBreakpoint(file, line);
+			}
+		};
+	}
+
+	void toggleBreakpoint(File file, int line) {
+		boolean on = breakpoints.toggle(file, line);
+		if(debugger != null) {
+			debugger.breakpointsChanged();
+		}
+		String where = project == null ? file.getName() : project.relative(file);
+		console.append((on ? "Breakpoint set at " : "Breakpoint removed from ") + where + ":" + line + "\n", false);
+	}
+
+	// Ctrl+Shift+B: toggles the breakpoint at the caret.
+	public void toggleBreakpoint() {
+		EditorTab tab = editors.active();
+		if(tab == null || tab.isLibrary()) {
+			return;
+		}
+		StyledText text = tab.editor.getControl();
+		int line = text.getLineAtOffset(text.getCaretOffset()) + 1;
+		toggleBreakpoint(tab.file, line);
+		tab.editor.redrawBreakpoints();
+	}
+
+	// The value of a variable under the mouse, while the debugger is stopped.
+	public String debugHover(File file, int line, String word) {
+		Debugger d = debugger;
+		return d == null ? null : d.hoverValue(file, line, word);
+	}
+
 	void done() {
 		if(idleHook != null && !busy && (launcher == null || !launcher.isRunning())) {
 			Runnable r = idleHook;
@@ -288,6 +519,38 @@ public class RunController {
 			runTestsIn(f);
 			return;
 		}
+		runMains(f, false);
+	}
+
+	// Debug: runs the main classes of the active file (or of the project) under the debugger.
+	public void debugActive() {
+		debugFrom(currentFile.get());
+	}
+
+	void debugFrom(File f) {
+		if(project == null) {
+			error("Open a project first.");
+			return;
+		}
+		beforeBuild.run();
+		if(f != null && f.isFile() && TestFinder.isTestClass(FileUtil.contentOf(f))) {
+			error("Debug runs main classes; use Run Tests for " + f.getName());
+			return;
+		}
+		runMains(f, true);
+	}
+
+	void runMains(File f, boolean debug) {
+		List<MainFinder.Main> mains = mainsFor(f);
+		if(mains.isEmpty()) {
+			error("No class with a main method found in " + project.name);
+			return;
+		}
+		runOneOf(mains, debug);
+	}
+
+	// the mains of the file, or else every main of the project
+	List<MainFinder.Main> mainsFor(File f) {
 		List<MainFinder.Main> mains = new ArrayList<MainFinder.Main>();
 		if(f != null && f.isFile() && f.getName().endsWith(".java")) {
 			EditorTab tab = tabFor(f);
@@ -296,11 +559,7 @@ public class RunController {
 		if(mains.isEmpty()) {
 			mains = allMains();
 		}
-		if(mains.isEmpty()) {
-			error("No class with a main method found in " + project.name);
-			return;
-		}
-		runOneOf(mains);
+		return mains;
 	}
 
 	EditorTab tabFor(File f) {
@@ -325,6 +584,10 @@ public class RunController {
 
 	// Runs the only candidate, or asks which one; the last choice is offered first.
 	void runOneOf(List<MainFinder.Main> mains) {
+		runOneOf(mains, false);
+	}
+
+	void runOneOf(List<MainFinder.Main> mains, boolean debug) {
 		MainFinder.Main pick = mains.get(0);
 		if(mains.size() > 1) {
 			List<MainFinder.Main> ordered = new ArrayList<MainFinder.Main>(mains);
@@ -340,7 +603,7 @@ public class RunController {
 			}
 			pick = ordered.get(labels.indexOf(choice));
 		}
-		launchMain(pick);
+		launchMain(pick, debug);
 	}
 
 	void runMainClass() {
@@ -357,14 +620,21 @@ public class RunController {
 	}
 
 	void launchMain(MainFinder.Main main) {
+		launchMain(main, false);
+	}
+
+	void launchMain(MainFinder.Main main, boolean debug) {
 		String cls = main.className;
-		lastLaunch = () -> launchMain(main);
+		lastLaunch = () -> launchMain(main, debug);
 		settings.setLastMain(cls);
 		build(() -> {
 			if(hasErrors()) {
 				return;
 			}
-			startProcess(l -> withHotSwap(l.mainCommand(cls, settings.getVmArgs(cls), settings.getArgs(cls))));
+			startProcess(l -> {
+				List<String> command = l.mainCommand(cls, settings.getVmArgs(cls), settings.getArgs(cls));
+				return debug ? withDebugger(command) : withHotSwap(command);
+			});
 		});
 	}
 
@@ -397,6 +667,7 @@ public class RunController {
 						return;
 					}
 					closeHotSwap();
+					closeDebugger();
 					collectReports();
 					if(!pending.isEmpty()) {
 						launch(pending.remove(0));
@@ -607,5 +878,6 @@ public class RunController {
 		if(launcher != null && launcher.isRunning()) {
 			launcher.stop();
 		}
+		closeDebugger();
 	}
 }

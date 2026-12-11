@@ -23,6 +23,7 @@ import javapad.ui.git.GitActions;
 import javapad.ui.git.HistoryPane;
 import javapad.ui.pane.BottomTabs;
 import javapad.ui.pane.CallHierarchyPane;
+import javapad.ui.pane.DebugPane;
 import javapad.ui.pane.JUnitPane;
 import javapad.ui.pane.OutlinePane;
 import javapad.ui.pane.ProblemsPane;
@@ -95,6 +96,7 @@ public class MainWindow {
 	public final BottomTabs.Tab searchTab;
 	final BottomTabs.Tab terminalTab;
 	final BottomTabs.Tab chatTab;
+	public final BottomTabs.Tab debugTab;
 	public final ChatPane chat;
 	private final TerminalPane terminal;
 	final SearchPane searchPane;
@@ -103,6 +105,7 @@ public class MainWindow {
 	private final CallHierarchyPane callPane;
 	final OutlinePane outlinePane;
 	final JUnitPane junitPane;
+	final DebugPane debugPane;
 	private final SashForm horizontal;
 	private final SashForm vertical;
 	private final ToolBar toolbar;
@@ -176,6 +179,8 @@ public class MainWindow {
 		searchTab = bottomTabs.add("search", "Search", searchPane.getControl(), false);
 		searchPane.setOpener((f, line, column, length) -> openMatch(f, line, column, length));
 		searchPane.setOnStop(() -> stopSearch.run());
+		debugPane = new DebugPane(bottom, theme);
+		debugTab = bottomTabs.add("debug", "Debug", debugPane.getControl(), false);
 		git = new GitActions(this);
 		history = new HistoryPane(bottom, theme, this);
 		terminal = new TerminalPane(bottom, theme);
@@ -210,7 +215,9 @@ public class MainWindow {
 		windowControls(left, SIDE);
 		windowControls(bottom, BOTTOM);
 		editors.setWindowControls(controls(EDITOR));
-		run = new RunController(display, shell, editors, console, problemsPane, junitPane, assist, bottomTabs, consoleTab, problemsTab, junitTab, () -> currentFile(), () -> refreshSources(), m -> error(m));
+		run = new RunController(display, shell, editors, console, problemsPane, junitPane, assist, bottomTabs, consoleTab, problemsTab, debugTab, junitTab, debugPane, () -> currentFile(), () -> refreshSources(), m -> error(m));
+		debugPane.setOpener(l -> openLine(l));
+		debugPane.setActions(() -> run.resumeDebug(), () -> run.stepInto(), () -> run.stepOver(), () -> run.stepOut(), () -> run.stop());
 		importActions = new ImportActions(shell, assist, () -> project);
 		refactorActions = new RefactorActions(shell, assist);
 		menus.addToolItems(toolbar);
@@ -375,6 +382,7 @@ public class MainWindow {
 		history.restyle();
 		chat.restyle();
 		searchPane.restyle();
+		debugPane.restyle(theme);
 		for(EditorTab tab : editors.tabs()) {
 			tab.editor.restyle();
 		}
@@ -391,10 +399,14 @@ public class MainWindow {
 		Theme.saveToolbar(shown);
 	}
 
-	// a new editor tab: its menu, and the committed text its changed lines are marked against
+	// a new editor tab: its menu, the committed text its changed lines are marked against, and the debugger's view of it
 	void tabOpened(EditorTab tab) {
 		new EditorMenu(this).attach(tab);
 		git.loadBaseline(tab);
+		if(!tab.isLibrary()) {
+			tab.editor.setBreakpoints(run.breakpointSource(tab.file));
+			tab.editor.setDebugHover((line, word) -> run.debugHover(tab.file, line, word));
+		}
 	}
 
 	public void showWhitespace(boolean shown) {

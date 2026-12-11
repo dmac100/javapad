@@ -51,6 +51,10 @@ public class Theme {
 	public Color branch;
 	// modified files in the sidebar and modified lines in the editor margin
 	public Color modified;
+	// the breakpoint dots, the line the debugger is stopped at and its arrow
+	public Color breakpoint;
+	public Color execution;
+	public Color debugArrow;
 	private final Display display;
 
 	public Theme(Display d) {
@@ -183,6 +187,9 @@ public class Theme {
 			diffHunk = color(86, 156, 214);
 			branch = color(120, 170, 220);
 			modified = color(110, 200, 100);
+			breakpoint = color(230, 70, 70);
+			execution = color(40, 62, 40);
+			debugArrow = color(120, 220, 120);
 		} else {
 			background = color(255, 255, 255);
 			foreground = color(30, 30, 30);
@@ -209,6 +216,9 @@ public class Theme {
 			diffHunk = color(0, 90, 160);
 			branch = color(30, 100, 170);
 			modified = color(30, 140, 50);
+			breakpoint = color(200, 30, 30);
+			execution = color(225, 245, 220);
+			debugArrow = color(30, 140, 50);
 		}
 	}
 

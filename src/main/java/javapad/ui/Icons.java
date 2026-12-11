@@ -20,6 +20,10 @@ public class Icons {
 	public static final int RERUN_FAILED = 7;
 	public static final int SIDEBAR = 8;
 	public static final int COMMIT = 9;
+	public static final int DEBUG = 10;
+	public static final int STEP_INTO = 11;
+	public static final int STEP_OVER = 12;
+	public static final int STEP_OUT = 13;
 
 	static final int SIZE = 20;
 	static final RGB KEY = new RGB(255, 0, 255);
@@ -123,6 +127,35 @@ public class Icons {
 				gc.setLineWidth(3);
 				gc.drawOval(6, 6, 8, 8);
 				gc.setLineWidth(1);
+				break;
+			case DEBUG:
+				fill(d, gc, 40, 170, 70);
+				gc.fillPolygon(new int[] {4, 3, 14, 10, 4, 17});
+				fill(d, gc, 220, 50, 50);
+				gc.fillOval(12, 12, 6, 6);
+				break;
+			case STEP_INTO:
+				fill(d, gc, 80, 140, 230);
+				gc.fillRectangle(9, 2, 3, 7);
+				gc.fillPolygon(new int[] {5, 8, 16, 8, 10, 15});
+				fill(d, gc, 220, 80, 60);
+				gc.fillOval(7, 15, 6, 3);
+				break;
+			case STEP_OVER:
+				fill(d, gc, 80, 140, 230);
+				gc.setLineWidth(3);
+				gc.drawArc(4, 2, 12, 10, 0, 150);
+				gc.setLineWidth(1);
+				gc.fillPolygon(new int[] {13, 8, 17, 8, 15, 3});
+				fill(d, gc, 220, 80, 60);
+				gc.fillOval(7, 15, 6, 3);
+				break;
+			case STEP_OUT:
+				fill(d, gc, 80, 140, 230);
+				gc.fillRectangle(9, 10, 3, 6);
+				gc.fillPolygon(new int[] {5, 9, 16, 9, 10, 3});
+				fill(d, gc, 220, 80, 60);
+				gc.fillOval(7, 15, 6, 3);
 				break;
 			default:
 				fill(d, gc, 210, 50, 50);

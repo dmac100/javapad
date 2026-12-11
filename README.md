@@ -16,6 +16,7 @@ A small desktop editor (SWT) for Eclipse-style Java projects. It opens a project
 - **AI chat:** a bottom tab with a dropdown to choose Claude Code or OpenCode, both running in the multipass virtual machine `claude` (`multipass exec claude -- ...`), so `opencode` has to be installed there too (the pane looks in `~/.opencode/bin` and other usual places if it is not on the login `PATH`). Each prompt is sent with the path of the project; the tab shows that it is waiting and what the AI does meanwhile (its thinking in dim italics, the tools it uses), then the answer (bullets and **bold** are formatted). Claude runs with `-p --permission-mode auto` and OpenCode with `run --auto --format json`; each keeps its own session, so switching AIs keeps both conversations. You type the prompt on the last line and press Enter (Shift+Enter for a new line); Stop (a button beside the AI dropdown, or in the tab's right-click menu) ends the wait and keeps what arrived, and Clear in that menu starts new conversations.
 - **Build, run, test:** compiles in process, runs main classes and JUnit 4 or 5 tests, and shows problems, console output (which also takes input; Ctrl+F searches it while it has focus) and test results.
 - **Hot swap:** saving while a main class is running puts the changed method bodies into the running program, like Eclipse's hot code replace. Changes the JVM cannot take (added or removed methods or fields, for example) are reported in the console and need a restart. Run > Hot Swap on Save turns it off.
+- **Debugger:** Run > Debug (F9) starts a main class under the Java debugger and opens the Debug tab with the call stack and the variables of each frame. Click the left margin of an editor (or press Ctrl+Shift+B) to set or clear a breakpoint; breakpoints are red dots, kept per file. When the program stops, its line is highlighted, and resting the mouse on a variable in the editor shows its value. Continue (F8), Step Into (Shift+F5), Step Over (F6) and Step Out (F7) move through the program; expanding a frame or an object in the Debug tab shows its variables and fields, and selecting a frame opens its line.
 - **Terminal:** a tab with your login shell on a real pseudo-terminal (colours, full-screen programs, scrollback), starting in the project folder.
 - **Outline:** the Outline tab in the sidebar lists the types, methods and fields of the open file in source order, highlights the one around the caret, and jumps to the one you choose.
 - **Navigation:** open a declaration or implementation, go to a method of the current file by name (Ctrl+O, like Eclipse's quick outline), call hierarchy, open a file by name, search the project's files, a toolbar button (and Ctrl+Alt+W) shows the open file in the sidebar (a Stop button in the Search tab's header ends a long search and keeps what it found).
@@ -61,6 +62,9 @@ Without Maven: put the jars in `lib/` on the class path, compile `src/main/java`
 | Ctrl+Shift+J | Open test or tested class |
 | Ctrl+B | Build |
 | Ctrl+R / F11 | Run the active file / repeat the last run |
+| F9 | Debug the active file |
+| Ctrl+Shift+B | Set or clear a breakpoint at the caret |
+| F8 / Shift+F5 / F6 / F7 | Continue / step into / step over / step out |
 | Ctrl+F11 | Run the tests |
 
 The menus show the rest.
@@ -75,11 +79,11 @@ The menus show the rest.
 | `javapad.ui.terminal` | The terminal and console panes and ANSI parsing. |
 | `javapad.ui.git` | Git menu, actions, commit, diff and history views. |
 | `javapad.ui.dialog` | Find, command and confirmation dialogs. |
-| `javapad.ui.pane` | Side and bottom panes: project tree, outline, problems, search, JUnit, call hierarchy. |
+| `javapad.ui.pane` | Side and bottom panes: project tree, outline, problems, search, JUnit, debug, call hierarchy. |
 | `javapad.ui.action` | Menu building and file, navigation, import and run actions. |
 | `javapad.lang` | Code intelligence on javac's Tree API (including the outline), the formatter, and text search. No SWT. |
 | `javapad.git` | The `git` command line and what is parsed from it. No SWT. |
-| `javapad.run`, `javapad.build` | Compiling, and starting programs and tests. |
+| `javapad.run`, `javapad.build` | Compiling, starting programs and tests, and the debugger. |
 | `javapad.model` | The Eclipse project files and `.gitignore` rules. |
 | `javapad.runner` | Classes that run inside the edited project's JVM. |
 
