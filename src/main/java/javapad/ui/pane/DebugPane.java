@@ -6,8 +6,11 @@ import javapad.ui.editor.Location;
 import javapad.run.Debugger;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.graphics.Image;
@@ -35,6 +38,7 @@ public class DebugPane {
 	private final Label status;
 	private final Tree stack;
 	private final Tree variables;
+	private final ReplPane repl;
 	private Runnable resumeHandler;
 	private Runnable intoHandler;
 	private Runnable overHandler;
@@ -44,6 +48,15 @@ public class DebugPane {
 	// the debugger of the session on show, null when nothing is stopped
 	private Debugger debugger;
 	private List<Debugger.Frame> frames;
+	private int selectedFrame;
+	// the status without a notice, which a notice is added to
+	private String statusBase = "Not debugging";
+	// the variable paths that are open, so a step keeps them open with their new values
+	private final Set<String> openPaths = new HashSet<String>();
+	// the groups the user closed: groups start open, unlike variables
+	private final Set<String> closedGroups = new HashSet<String>();
+	// set while the variables tree is rebuilt, when its items' collapse events are not the user's
+	private boolean rebuilding;
 
 	public DebugPane(Composite parent, Theme theme) {
 		composite = new Composite(parent, SWT.NONE);
@@ -61,27 +74,34 @@ public class DebugPane {
 		stop = tool("Stop", Icons.STOP, () -> fire(stopHandler));
 		status = new Label(composite, SWT.NONE);
 		status.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
-		SashForm sash = new SashForm(composite, SWT.VERTICAL);
-		sash.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
-		stack = new Tree(sash, SWT.BORDER | SWT.SINGLE | SWT.V_SCROLL | SWT.H_SCROLL);
+		// the REPL on the left, the stack and its variables on the right
+		SashForm split = new SashForm(composite, SWT.HORIZONTAL);
+		split.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
+		repl = new ReplPane(split, theme);
+		repl.setAfterEval(() -> showVariables(selectedFrame));
+		repl.setNotice(message -> status.setText(statusBase + " - " + message));
+		SashForm right = new SashForm(split, SWT.VERTICAL);
+		stack = new Tree(right, SWT.BORDER | SWT.SINGLE | SWT.V_SCROLL | SWT.H_SCROLL);
 		stack.setHeaderVisible(true);
 		TreeColumn frameColumn = new TreeColumn(stack, SWT.NONE);
 		frameColumn.setText("Call Stack");
-		frameColumn.setWidth(760);
-		variables = new Tree(sash, SWT.BORDER | SWT.SINGLE | SWT.V_SCROLL | SWT.H_SCROLL);
+		frameColumn.setWidth(360);
+		variables = new Tree(right, SWT.BORDER | SWT.SINGLE | SWT.V_SCROLL | SWT.H_SCROLL);
 		variables.setHeaderVisible(true);
 		TreeColumn name = new TreeColumn(variables, SWT.NONE);
 		name.setText("Variable");
-		name.setWidth(220);
+		name.setWidth(160);
 		TreeColumn value = new TreeColumn(variables, SWT.NONE);
 		value.setText("Value");
-		value.setWidth(380);
+		value.setWidth(260);
 		TreeColumn type = new TreeColumn(variables, SWT.NONE);
 		type.setText("Type");
-		type.setWidth(160);
-		sash.setWeights(new int[] {50, 50});
+		type.setWidth(120);
+		split.setWeights(new int[] {55, 45});
+		right.setWeights(new int[] {45, 55});
 		stack.addListener(SWT.Selection, e -> selected());
 		variables.addListener(SWT.Expand, e -> expanded((TreeItem)e.item));
+		variables.addListener(SWT.Collapse, e -> collapsed((TreeItem)e.item));
 		restyle(theme);
 		clear();
 	}
@@ -110,6 +130,19 @@ public class DebugPane {
 		this.opener = opener;
 	}
 
+	public void setClasspath(Supplier<String> classpath) {
+		repl.setClasspath(classpath);
+	}
+
+	public void setCompleter(ReplPane.Completer completer) {
+		repl.setCompleter(completer);
+	}
+
+	// Runs a snippet in the REPL (used by the headless automation).
+	public void evaluateInRepl(String source, Consumer<List<String>> done) {
+		repl.evaluate(source, done);
+	}
+
 	public void setActions(Runnable resume, Runnable into, Runnable over, Runnable out, Runnable stop) {
 		resumeHandler = resume;
 		intoHandler = into;
@@ -128,14 +161,16 @@ public class DebugPane {
 			tree.setHeaderBackground(theme.chrome);
 			tree.setHeaderForeground(theme.foreground);
 		}
+		repl.restyle(theme);
 	}
 
-	// Shows where the program stopped: the frames of the thread, and the variables of the top frame.
-	public void stopped(Debugger.State state, Debugger debugger) {
+	// Shows where the program stopped: the frames of the thread, the variables of the top frame and a REPL that
+	// knows its imports and variables.
+	public void stopped(Debugger.State state, Debugger debugger, String sourceText) {
 		this.debugger = debugger;
 		frames = state.frames;
 		Debugger.Frame top = frames.isEmpty() ? null : frames.get(0);
-		status.setText(top == null ? "Suspended" : "Stopped in " + top.method + " (" + top.sourceName + ":" + top.line + ")");
+		setStatus(top == null ? "Suspended" : "Stopped in " + top.method + " (" + top.sourceName + ":" + top.line + ")");
 		stack.setRedraw(false);
 		try {
 			stack.removeAll();
@@ -158,11 +193,12 @@ public class DebugPane {
 			stack.setRedraw(true);
 		}
 		showVariables(0);
+		repl.prepare(top == null ? null : top.file, top == null ? "" : top.className, sourceText, debugger, 0);
 		setEnabled(true);
 	}
 
 	public void running() {
-		status.setText("Running");
+		setStatus("Running");
 		setEnabled(false);
 		stop.setEnabled(true);
 	}
@@ -170,10 +206,18 @@ public class DebugPane {
 	public void clear() {
 		debugger = null;
 		frames = null;
+		openPaths.clear();
+		closedGroups.clear();
 		stack.removeAll();
 		variables.removeAll();
-		status.setText("Not debugging");
+		repl.clear();
+		setStatus("Not debugging");
 		setEnabled(false);
+	}
+
+	void setStatus(String text) {
+		statusBase = text;
+		status.setText(text);
 	}
 
 	void setEnabled(boolean stopped) {
@@ -201,7 +245,9 @@ public class DebugPane {
 
 	// The parameters and locals of a frame, with "this" on its own and the fields of objects below them.
 	void showVariables(int index) {
+		selectedFrame = index;
 		variables.setRedraw(false);
+		rebuilding = true;
 		try {
 			variables.removeAll();
 			if(debugger == null) {
@@ -226,6 +272,41 @@ public class DebugPane {
 			}
 		} finally {
 			variables.setRedraw(true);
+			rebuilding = false;
+		}
+		restoreExpansion();
+	}
+
+	// Opens again what was open before the step, after the tree is built: parents first, so a nested item is
+	// expanded inside an expanded parent.
+	void restoreExpansion() {
+		if(openPaths.isEmpty()) {
+			return;
+		}
+		variables.getDisplay().asyncExec(() -> {
+			if(variables.isDisposed()) {
+				return;
+			}
+			variables.setRedraw(false);
+			try {
+				expand(variables.getItems());
+			} finally {
+				variables.setRedraw(true);
+			}
+		});
+	}
+
+	void expand(TreeItem[] items) {
+		for(TreeItem item : items) {
+			String path = pathOf(item);
+			if(item.getData("group") != null) {
+				if(!closedGroups.contains(path) && item.getItemCount() > 0) {
+					item.setExpanded(true);
+				}
+			} else if(openPaths.contains(path) && item.getItemCount() > 0) {
+				item.setExpanded(true);
+			}
+			expand(item.getItems());
 		}
 	}
 
@@ -235,36 +316,90 @@ public class DebugPane {
 		}
 		TreeItem group = new TreeItem(variables, SWT.NONE);
 		group.setText(new String[] {name + " (" + list.size() + ")", "", ""});
-		group.setExpanded(true);
+		group.setData("path", name);
+		group.setData("group", Boolean.TRUE);
 		for(Debugger.Variable v : list) {
 			addVariable(group, v);
 		}
+		// after the children: expanding an empty item does not open the row. A group the user closed stays closed.
+		group.setExpanded(!closedGroups.contains(name));
+	}
+
+	// The path of an item in the variables tree, by name: Locals/box/value
+	static String pathOf(TreeItem item) {
+		Object path = item.getData("path");
+		return path == null ? "" : (String)path;
+	}
+
+	static String childPath(String parent, String name) {
+		return parent.isEmpty() ? name : parent + "/" + name;
 	}
 
 	void expanded(TreeItem item) {
-		if(debugger == null || !(item.getData() instanceof Debugger.Variable) || item.getData("filled") != null) {
+		if(item.getData("group") != null) {
+			if(!rebuilding) {
+				closedGroups.remove(pathOf(item));
+			}
+			return;
+		}
+		if(!(item.getData() instanceof Debugger.Variable)) {
+			return;
+		}
+		String path = pathOf(item);
+		// the tree can report a collapse when the placeholder is replaced: it is not the user's
+		boolean was = rebuilding;
+		rebuilding = true;
+		try {
+			fillVariable(item, (Debugger.Variable)item.getData(), path);
+		} finally {
+			rebuilding = was;
+		}
+		openPaths.add(path);
+	}
+
+	// A closed item stays closed after a step.
+	void collapsed(TreeItem item) {
+		if(rebuilding) {
+			return;
+		}
+		if(item.getData("group") != null) {
+			closedGroups.add(pathOf(item));
+		} else {
+			openPaths.remove(pathOf(item));
+		}
+	}
+
+	void fillVariable(TreeItem item, Debugger.Variable variable, String path) {
+		if(item.getData("filled") != null || debugger == null) {
 			return;
 		}
 		item.setData("filled", Boolean.TRUE);
 		item.removeAll();
-		for(Debugger.Variable child : debugger.children((Debugger.Variable)item.getData())) {
+		for(Debugger.Variable child : debugger.children(variable)) {
 			addVariable(item, child);
 		}
 	}
 
 	void addVariable(Tree parent, Debugger.Variable variable) {
-		fill(new TreeItem(parent, SWT.NONE), variable);
+		fill(new TreeItem(parent, SWT.NONE), variable, "");
 	}
 
 	void addVariable(TreeItem parent, Debugger.Variable variable) {
-		fill(new TreeItem(parent, SWT.NONE), variable);
+		fill(new TreeItem(parent, SWT.NONE), variable, pathOf(parent));
 	}
 
-	void fill(TreeItem item, Debugger.Variable variable) {
+	void fill(TreeItem item, Debugger.Variable variable, String parentPath) {
+		String path = childPath(parentPath, variable.name);
 		item.setData(variable);
+		item.setData("path", path);
 		item.setText(new String[] {variable.name, variable.value, variable.type});
 		if(variable.expandable()) {
-			new TreeItem(item, SWT.NONE).setText("...");
+			if(openPaths.contains(path)) {
+				// it was open before the step: fill it, restoreExpansion opens it again with the new value
+				fillVariable(item, variable, path);
+			} else {
+				new TreeItem(item, SWT.NONE).setText("...");
+			}
 		}
 	}
 }

@@ -217,6 +217,8 @@ public class MainWindow {
 		editors.setWindowControls(controls(EDITOR));
 		run = new RunController(display, shell, editors, console, problemsPane, junitPane, assist, bottomTabs, consoleTab, problemsTab, debugTab, junitTab, debugPane, () -> currentFile(), () -> refreshSources(), m -> error(m));
 		debugPane.setOpener(l -> openLine(l));
+		debugPane.setClasspath(() -> project == null ? "" : project.classpathString());
+		debugPane.setCompleter((file, text, offset, done) -> assist.complete(file, text, offset, done));
 		debugPane.setActions(() -> run.resumeDebug(), () -> run.stepInto(), () -> run.stepOver(), () -> run.stepOut(), () -> run.stop());
 		importActions = new ImportActions(shell, assist, () -> project);
 		refactorActions = new RefactorActions(shell, assist);

@@ -37,6 +37,8 @@ public class Automation {
 	static final String BREAKPOINT = "javapad.breakpoint";
 	// with action=debug: rests the mouse on this word (on the javapad.hover line, if given) and prints its tooltip
 	static final String DEBUG_WORD = "javapad.debugword";
+	// with action=debug: evaluates this in the Debug tab's REPL and prints what it showed
+	static final String REPL = "javapad.repl";
 	// with action=blame: the line whose blame block the mouse rests on, and the popup link to follow then
 	static final String HOVER = "javapad.hover";
 	static final String LINK = "javapad.link";
@@ -140,6 +142,11 @@ public class Automation {
 			if(!word.isEmpty()) {
 				int wait = Integer.getInteger(WAIT, 1200);
 				display.timerExec(Math.max(2000, wait / 2), () -> hoverWord(word));
+			}
+			String replCode = System.getProperty(REPL, "");
+			if(!replCode.isEmpty()) {
+				int wait = Integer.getInteger(WAIT, 1200);
+				display.timerExec(Math.max(2500, wait / 2), () -> runRepl(run, replCode.split("\n---\n"), 0));
 			}
 			if(shot != null) {
 				int wait = Integer.getInteger(WAIT, 1200);
@@ -346,6 +353,18 @@ public class Automation {
 		move.y = where.y + text.getLineHeight() / 2;
 		text.notifyListeners(SWT.MouseMove, move);
 		System.err.println("debug hover " + word + ": " + text.getToolTipText());
+	}
+
+	// Runs REPL snippets one after the other, printing what each showed (javapad.repl, separated by --- lines).
+	void runRepl(RunController run, String[] codes, int at) {
+		if(at >= codes.length) {
+			return;
+		}
+		String code = codes[at].trim();
+		run.evaluateInRepl(code, lines -> {
+			System.err.println("repl " + code + ": " + lines);
+			runRepl(run, codes, at + 1);
+		});
 	}
 
 	void press(int keyCode) {

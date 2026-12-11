@@ -229,6 +229,7 @@ public class MenuBuilder {
 		menuItem(runMenu, "Stop", 0, () -> w.run.stop());
 		new MenuItem(runMenu, SWT.SEPARATOR);
 		menuItem(runMenu, "Toggle Breakpoint", SWT.MOD1 | SWT.SHIFT | 'B', () -> w.run.toggleBreakpoint());
+		menuItem(runMenu, "Remove All Breakpoints", 0, () -> w.run.clearBreakpoints());
 		menuItem(runMenu, "Continue", SWT.F8, () -> w.run.resumeDebug());
 		menuItem(runMenu, "Step Into", SWT.SHIFT | SWT.F5, () -> w.run.stepInto());
 		menuItem(runMenu, "Step Over", SWT.F6, () -> w.run.stepOver());

@@ -383,32 +383,36 @@ public class RunController {
 		};
 	}
 
-	// Shows the stopped program: the Debug tab with the stack and variables, and the line it is at in its editor.
+	// Shows the stopped program: the Debug tab with the stack, variables and REPL, and the line it is at in its editor.
 	void showStopped(Debugger.State state) {
 		if(shell.isDisposed() || debugger == null) {
 			return;
 		}
-		debugPane.stopped(state, debugger);
 		bottom.show(debugTab);
 		Debugger.Frame top = state.frames.isEmpty() ? null : state.frames.get(0);
-		if(top == null) {
-			return;
-		}
-		console.append("Stopped at " + top.className + "." + top.method + " (" + top.sourceName + ":" + top.line + ")\n", false);
-		if(top.file != null) {
-			EditorTab tab = editors.open(top.file);
-			if(tab != null) {
-				clearExecutionLine();
-				stoppedTab = tab;
-				tab.editor.goTo(top.line, 1);
-				tab.editor.setExecutionLine(top.line);
+		String sourceText = "";
+		if(top != null) {
+			console.append("Stopped at " + top.className + "." + top.method + " (" + top.sourceName + ":" + top.line + ")\n", false);
+			if(top.file != null) {
+				EditorTab tab = editors.open(top.file);
+				if(tab != null) {
+					clearExecutionLine();
+					stoppedTab = tab;
+					tab.editor.goTo(top.line, 1);
+					tab.editor.setExecutionLine(top.line);
+					sourceText = tab.editor.getContent();
+				}
 			}
 		}
+		debugPane.stopped(state, debugger, sourceText);
 	}
 
 	void clearExecutionLine() {
 		if(stoppedTab != null) {
-			stoppedTab.editor.setExecutionLine(0);
+			// the tab may have been closed since the stop
+			if(!stoppedTab.editor.getControl().isDisposed()) {
+				stoppedTab.editor.setExecutionLine(0);
+			}
 			stoppedTab = null;
 		}
 	}
@@ -457,6 +461,9 @@ public class RunController {
 		}
 	}
 
+	// bumped on every breakpoint change, so only the last of a burst of edits reinstalls them
+	private int breakpointRefresh;
+
 	// The breakpoints of one file, for its editor.
 	public CodeEditor.BreakpointSource breakpointSource(File file) {
 		return new CodeEditor.BreakpointSource() {
@@ -467,7 +474,25 @@ public class RunController {
 			public void toggle(int line) {
 				toggleBreakpoint(file, line);
 			}
+
+			public void linesChanged(int firstLine, int removed, int added, boolean atLineStart) {
+				breakpoints.shift(file, firstLine, removed, added, atLineStart);
+				breakpointsMoved();
+			}
 		};
+	}
+
+	// Breakpoints moved with edited lines: after a pause in typing, the running debugger gets the new places.
+	void breakpointsMoved() {
+		if(debugger == null) {
+			return;
+		}
+		int mine = ++breakpointRefresh;
+		display.timerExec(400, () -> {
+			if(mine == breakpointRefresh && debugger != null) {
+				debugger.breakpointsChanged();
+			}
+		});
 	}
 
 	void toggleBreakpoint(File file, int line) {
@@ -491,10 +516,27 @@ public class RunController {
 		tab.editor.redrawBreakpoints();
 	}
 
+	// Run > Remove All Breakpoints: forgets every breakpoint and takes them out of the running program.
+	public void clearBreakpoints() {
+		breakpoints.clear();
+		for(EditorTab tab : editors.tabs()) {
+			tab.editor.redrawBreakpoints();
+		}
+		if(debugger != null) {
+			debugger.breakpointsChanged();
+		}
+		console.append("All breakpoints removed\n", false);
+	}
+
 	// The value of a variable under the mouse, while the debugger is stopped.
 	public String debugHover(File file, int line, String word) {
 		Debugger d = debugger;
 		return d == null ? null : d.hoverValue(file, line, word);
+	}
+
+	// Runs a snippet in the Debug tab's REPL (used by the headless automation) and returns what it showed.
+	public void evaluateInRepl(String source, Consumer<List<String>> done) {
+		debugPane.evaluateInRepl(source, done);
 	}
 
 	void done() {

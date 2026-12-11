@@ -1,6 +1,7 @@
 package javapad.run;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -16,11 +17,16 @@ import javax.tools.ToolProvider;
 import org.junit.After;
 import org.junit.Test;
 
-// Starts a real JVM under the debugger and checks that it stops at a breakpoint, steps and reads variables.
+// Starts real JVMs under the debugger and checks that it stops at a breakpoint, steps, reads variables and that
+// the REPL runs against the same objects.
 public class DebuggerTest {
 	static final String TARGET = "package p;\n"
 		+ "public class Target {\n"
+		+ "\tstatic class Box {\n"
+		+ "\t\tint value = 5;\n"
+		+ "\t}\n"
 		+ "\tpublic static void main(String[] a) {\n"
+		+ "\t\tBox box = new Box();\n"
 		+ "\t\tint total = 0;\n"
 		+ "\t\tfor(int i = 1; i <= 3; i++) {\n"
 		+ "\t\t\ttotal += i;\n"
@@ -28,9 +34,39 @@ public class DebuggerTest {
 		+ "\t\tSystem.out.println(\"done \" + total);\n"
 		+ "\t}\n"
 		+ "}\n";
+	// the breakpoint line: total += i;
+	static final int LINE = 10;
+
+	static final String INSTANCE = "package p;\n"
+		+ "public class Inst {\n"
+		+ "\tprivate int text = 7;\n"
+		+ "\tprivate static class Helper {\n"
+		+ "\t\tprivate int inner = 3;\n"
+		+ "\t\tvoid go() {\n"
+		+ "\t\t\tint y = 1;\n"
+		+ "\t\t\tinner = inner + y;\n"
+		+ "\t\t}\n"
+		+ "\t}\n"
+		+ "\tprivate int twice() {\n"
+		+ "\t\treturn text * 2;\n"
+		+ "\t}\n"
+		+ "\tvoid work() {\n"
+		+ "\t\tint x = 2;\n"
+		+ "\t\ttext = text + x;\n"
+		+ "\t}\n"
+		+ "\tpublic static void main(String[] a) {\n"
+		+ "\t\tnew Inst().work();\n"
+		+ "\t\tnew Helper().go();\n"
+		+ "\t}\n"
+		+ "}\n";
+	// the breakpoint line: text = text + x;
+	static final int INSTANCE_LINE = 16;
+	// the breakpoint line: inner = inner + y; (in the private nested class)
+	static final int HELPER_LINE = 8;
 
 	Process process;
 	Debugger debugger;
+	File out;
 	final BlockingQueue<Debugger.State> stops = new LinkedBlockingQueue<Debugger.State>();
 	final CountDownLatch ended = new CountDownLatch(1);
 
@@ -50,34 +86,24 @@ public class DebuggerTest {
 		return state;
 	}
 
-	static Debugger.Variable variable(List<Debugger.Variable> variables, String name) {
-		for(Debugger.Variable v : variables) {
-			if(v.name.equals(name)) {
-				return v;
-			}
-		}
-		return null;
-	}
-
-	@Test
-	public void stopsStepsAndReadsVariables() throws Exception {
+	// Compiles the source as p.<name>, starts it under the debugger with a breakpoint at line, and waits for the stop.
+	File start(String source, String name, int line) throws Exception {
 		File dir = Files.createTempDirectory("debugger").toFile();
-		File out = new File(dir, "bin");
+		out = new File(dir, "bin");
 		out.mkdirs();
-		final File source = new File(dir, "src/p/Target.java");
-		source.getParentFile().mkdirs();
-		Files.write(source.toPath(), TARGET.getBytes());
-		assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", out.getPath(), source.getPath()));
-
+		final File file = new File(dir, "src/p/" + name + ".java");
+		file.getParentFile().mkdirs();
+		Files.write(file.toPath(), source.getBytes());
+		assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", out.getPath(), file.getPath()));
 		Breakpoints points = new Breakpoints();
-		points.toggle(source, 6);
+		points.toggle(file, line);
 		debugger = new Debugger(points, new Debugger.SourceLocator() {
 			public File fileFor(String className, String sourceName) {
-				return className.equals("p.Target") ? source : null;
+				return className.startsWith("p." + name) ? file : null;
 			}
 
-			public String classNameFor(File file) {
-				return file.equals(source) ? "p.Target" : null;
+			public String classNameFor(File f) {
+				return f.equals(file) ? "p." + name : null;
 			}
 		}, new Debugger.Listener() {
 			public void output(String text, boolean error) {
@@ -94,12 +120,26 @@ public class DebuggerTest {
 				ended.countDown();
 			}
 		});
-		process = new ProcessBuilder(Arrays.asList(Launcher.javaExecutable(), debugger.agentArgument(), "-cp", out.getPath(), "p.Target"))
+		process = new ProcessBuilder(Arrays.asList(Launcher.javaExecutable(), debugger.agentArgument(), "-cp", out.getPath(), "p." + name))
 			.redirectErrorStream(true).start();
 		debugger.attach();
+		return file;
+	}
 
+	static Debugger.Variable variable(List<Debugger.Variable> variables, String name) {
+		for(Debugger.Variable v : variables) {
+			if(v.name.equals(name)) {
+				return v;
+			}
+		}
+		return null;
+	}
+
+	@Test
+	public void stopsStepsReadsAndEvaluates() throws Exception {
+		File source = start(TARGET, "Target", LINE);
 		Debugger.State first = next();
-		assertEquals(6, first.frames.get(0).line);
+		assertEquals(LINE, first.frames.get(0).line);
 		assertEquals("main", first.frames.get(0).method);
 		assertEquals(source.getAbsolutePath(), first.frames.get(0).file.getAbsolutePath());
 		List<Debugger.Variable> variables = debugger.variables(0);
@@ -108,11 +148,11 @@ public class DebuggerTest {
 		assertEquals(true, variable(variables, "a").argument);
 		assertEquals(false, variable(variables, "total").argument);
 		// the mouse over a variable's name
-		assertEquals("total = 0", debugger.hoverValue(source, 6, "total"));
-		assertEquals("i = 1", debugger.hoverValue(source, 6, "i"));
+		assertEquals("total = 0", debugger.hoverValue(source, LINE, "total"));
+		assertEquals("i = 1", debugger.hoverValue(source, LINE, "i"));
 		// away from the stopped line, the innermost frame of the file still knows its variables
-		assertEquals("total = 0", debugger.hoverValue(source, 4, "total"));
-		assertEquals(null, debugger.hoverValue(source, 6, "notAVariable"));
+		assertEquals("total = 0", debugger.hoverValue(source, 8, "total"));
+		assertEquals(null, debugger.hoverValue(source, LINE, "notAVariable"));
 
 		debugger.step(Debugger.STEP_OVER);
 		next();
@@ -128,10 +168,70 @@ public class DebuggerTest {
 		}
 		assertEquals(3, total);
 
+		// the REPL runs in the same VM: it reads the real objects and changes them
+		Repl repl = new Repl(debugger, out.getPath());
+		repl.reset(source, "p.Target", TARGET, debugger.variables(0), 0);
+		assertEquals(Arrays.asList("5"), repl.eval("box.value").lines);
+		assertEquals(Arrays.asList("9"), repl.eval("box.value = 9").lines);
+		assertEquals(Arrays.asList("9"), repl.eval("box.value").lines);
+		assertEquals(Arrays.asList("0"), repl.eval("a.length").lines);
+		// an assignment to a local is written back into the frame, and the next evaluation starts from it
+		assertEquals(Arrays.asList("5"), repl.eval("total = total + 2").lines);
+		assertEquals("5", variable(debugger.variables(0), "total").value);
+		assertEquals(Arrays.asList("7"), repl.eval("total = total + 2").lines);
+		assertEquals("7", variable(debugger.variables(0), "total").value);
+		// a declaration that throws is forgotten: the next snippet does not cast its empty slot
+		assertFalse(repl.eval("int n = 1 / 0;").lines.isEmpty());
+		assertEquals(Arrays.asList("7"), repl.eval("total").lines);
+		// several statements: the result belongs to the last one, so nothing is written into total, and a note says
+		// that the frame locals the snippet changed keep their value
+		int i = Integer.parseInt(variable(debugger.variables(0), "i").value);
+		Repl.Result multi = repl.eval("total = 5; i = 6;");
+		assertTrue(multi.lines.toString(), multi.lines.toString().contains("Note:"));
+		assertEquals("7", variable(debugger.variables(0), "total").value);
+		assertEquals(String.valueOf(i), variable(debugger.variables(0), "i").value);
+		// null is a value: it is written back to a reference local
+		assertEquals(Arrays.asList("null"), repl.eval("a = null").lines);
+		assertEquals("null", variable(debugger.variables(0), "a").value);
+		// an import typed into the REPL stays for the next snippets
+		assertEquals(Arrays.asList(), repl.eval("import java.util.regex.Pattern;").lines);
+		assertEquals(Arrays.asList("true"), repl.eval("Pattern.compile(\"a+\").matcher(\"aa\").matches()").lines);
+		assertFalse(repl.eval("import not.a.real.Thing;").lines.isEmpty());
+		// the completion unit has the frame's context and the REPL's declarations
+		Repl.Wrapper wrapper = repl.completionUnit("tota", 4);
+		assertTrue(wrapper.text.contains("int total"));
+		assertTrue(wrapper.text.startsWith("tota", wrapper.start));
+
 		// continue through the rest of the loop and to the end of the program
 		for(int n = 0; n < 10 && !ended.await(200, TimeUnit.MILLISECONDS); n++) {
 			debugger.resume();
 		}
 		assertTrue("the program did not finish", ended.await(10, TimeUnit.SECONDS));
+	}
+
+	@Test
+	public void instanceMembersAreDirectlyInScope() throws Exception {
+		File source = start(INSTANCE, "Inst", INSTANCE_LINE);
+		next();
+		Repl repl = new Repl(debugger, out.getPath());
+		repl.reset(source, "p.Inst", INSTANCE, debugger.variables(0), 0);
+		// no "non-static variable text cannot be referenced from a static context"
+		assertEquals(Arrays.asList("\"7 14 2\""), repl.eval("text + \" \" + twice() + \" \" + x").lines);
+		assertEquals(Arrays.asList("20"), repl.eval("text = 20").lines);
+		assertEquals(Arrays.asList("20"), repl.eval("text").lines);
+		assertEquals(Arrays.asList("40"), repl.eval("twice()").lines);
+		// an exception inside the inner class comes back as a message, and the session goes on
+		assertTrue(repl.eval("text / 0").lines.get(0).startsWith("Exception: java.lang.ArithmeticException"));
+		assertEquals(Arrays.asList("20"), repl.eval("text").lines);
+	}
+
+	@Test
+	public void privateNestedClassMembersAreInScope() throws Exception {
+		File source = start(INSTANCE, "Inst", HELPER_LINE);
+		next();
+		Repl repl = new Repl(debugger, out.getPath());
+		repl.reset(source, "p.Inst$Helper", INSTANCE, debugger.variables(0), 0);
+		assertEquals(Arrays.asList("4"), repl.eval("inner + y").lines);
+		assertEquals(Arrays.asList("3"), repl.eval("this.inner").lines);
 	}
 }

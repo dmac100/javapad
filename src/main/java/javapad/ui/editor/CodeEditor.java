@@ -62,6 +62,8 @@ public class CodeEditor {
 	private int changeRequest;
 	private int bulletDigits;
 	private boolean replaying;
+	// set while a whole file is put into the editor, when breakpoints keep their lines
+	private boolean loading;
 	private int[] cursorsBeforeKey;
 	private Edit lastCursorEdit;
 	private Runnable modifyHook;
@@ -111,6 +113,10 @@ public class CodeEditor {
 		boolean isBreakpoint(int line);
 
 		void toggle(int line);
+
+		// The lines from firstLine were replaced: removed lines gone, added lines in their place. atLineStart
+		// tells an insertion at the start of the line from one in the middle of it.
+		void linesChanged(int firstLine, int removed, int added, boolean atLineStart);
 	}
 
 	// The value of a variable of the suspended program at a line, shown when the mouse rests on its name.
@@ -288,7 +294,7 @@ public class CodeEditor {
 
 	// The line the debugger is stopped at (1-based), or 0 for none.
 	public void setExecutionLine(int line) {
-		if(executionLine == line) {
+		if(text.isDisposed() || executionLine == line) {
 			return;
 		}
 		executionLine = line;
@@ -436,9 +442,11 @@ public class CodeEditor {
 
 	public void setContent(String content) {
 		renaming.discard();
+		loading = true;
 		replaying = true;
 		text.setText(content);
 		replaying = false;
+		loading = false;
 		undo.clear();
 		redo.clear();
 		rebuildStates(0);
@@ -931,6 +939,11 @@ public class CodeEditor {
 		occurrenceRequest++;
 		occurrences = new ArrayList<int[]>();
 		int firstLine = text.getLineAtOffset(e.start);
+		if(breakpoints != null && !loading) {
+			// breakpoints follow their line as lines are added or removed around them
+			breakpoints.linesChanged(firstLine + 1, lineBreaks(e.replacedText), lineBreaks(text.getTextRange(e.start, e.length)),
+				text.getOffsetAtLine(firstLine) == e.start);
+		}
 		lineStates.clear();
 		rebuildStates(0);
 		if(firstLine >= 0) {
