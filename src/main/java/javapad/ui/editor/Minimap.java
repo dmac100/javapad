@@ -69,6 +69,8 @@ final class Minimap {
 				dragTravel = -1;
 			}
 		});
+		// the wheel over the map scrolls the editor in whole lines, like the wheel over the code
+		LineScroll.install(canvas, text, pastEnd::scrollTo);
 		text.addListener(SWT.Paint, e -> {
 			if(canvas.getVisible() && (firstVisible != visual.firstVisibleRow() || lastVisible != lastVisibleRow() || shownTop != text.getTopPixel())) {
 				canvas.redraw();
@@ -111,9 +113,13 @@ final class Minimap {
 	private int windowStart() {
 		int first = visual.firstVisibleRow();
 		int visible = visual.visibleRows();
-		int lastStart = visual.totalRows() - windowRows();
+		int lastStart = Math.max(0, visual.totalRows() - windowRows());
 		int scrollRange = Math.max(1, visual.totalRows() - visible);
-		return (int)((long)first * lastStart / scrollRange);
+		int start = (int)((long)first * lastStart / scrollRange);
+		// Scrolling past the end pushes the first visible row beyond the final
+		// window, but the preview still stops at the end of the file. Clamping
+		// keeps the drawn source rectangle inside the cached image.
+		return Math.max(0, Math.min(lastStart, start));
 	}
 
 	private double scale(int height) {
@@ -154,6 +160,18 @@ final class Minimap {
 		return new int[] {top, bottom};
 	}
 
+	// The visual row the map is showing at the given y.
+	int rowAt(int y) {
+		int height = canvas.getClientArea().height;
+		int rows = visual.totalRows();
+		if(height <= 0 || rows <= 0) {
+			return 0;
+		}
+		int start = windowStart();
+		int row = start + (int)(Math.max(0, y) / scale(height));
+		return Math.max(0, Math.min(rows - 1, row));
+	}
+
 	private void beginDrag(int y) {
 		int height = canvas.getClientArea().height;
 		if(height <= 0) {
@@ -161,15 +179,13 @@ final class Minimap {
 		}
 		double scale = scale(height);
 		int visible = visual.visibleRows();
-		int start = windowStart();
 		int[] highlight = highlight();
 		int top = highlight[0];
 		int bottom = highlight[1];
 		if(!(y >= top && y < Math.max(top + 2, bottom))) {
-			// Clicking the code still centers the clicked line. If dragged from there,
-			// the middle of the highlight follows the pointer.
-			int row = Math.min(windowRows() - 1, (int)(Math.max(0, y) / scale));
-			pastEnd.scrollTo(Math.max(0, start + row - visible / 2) * visual.lineHeight());
+			// Clicking the code scrolls the clicked row straight to the top. If
+			// dragged from there, the highlight moves on from that position.
+			pastEnd.scrollTo(rowAt(y) * visual.lineHeight());
 			canvas.redraw();
 		}
 		int rows = visual.totalRows();

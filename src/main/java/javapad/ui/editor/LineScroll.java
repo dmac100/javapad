@@ -3,6 +3,7 @@ package javapad.ui.editor;
 import java.util.function.IntConsumer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Listener;
 
@@ -16,8 +17,13 @@ public class LineScroll {
 
 	// scrollTo scrolls the text to a top pixel; without it scrolling stops at the last line.
 	public static void install(StyledText text, IntConsumer scrollTo) {
+		install(text, text, scrollTo);
+	}
+
+	// The wheel over another control, such as the minimap, scrolls the text beside it.
+	static void install(Control widget, StyledText text, IntConsumer scrollTo) {
 		Listener wheel = e -> {
-			if(e.widget != text || (e.stateMask & (SWT.SHIFT | SWT.MOD1)) != 0 || e.count == 0) {
+			if(e.widget != widget || (e.stateMask & (SWT.SHIFT | SWT.MOD1)) != 0 || e.count == 0) {
 				return;
 			}
 			e.doit = false;
@@ -32,6 +38,6 @@ public class LineScroll {
 		};
 		Display display = text.getDisplay();
 		display.addFilter(SWT.MouseWheel, wheel);
-		text.addListener(SWT.Dispose, e -> display.removeFilter(SWT.MouseWheel, wheel));
+		widget.addListener(SWT.Dispose, e -> display.removeFilter(SWT.MouseWheel, wheel));
 	}
 }

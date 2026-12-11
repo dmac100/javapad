@@ -5,6 +5,8 @@ import static org.junit.Assume.assumeTrue;
 import javapad.ui.Theme;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.graphics.GC;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
@@ -55,13 +57,18 @@ public class MinimapTest {
 				assertEquals(fraction * range, text.getTopPixel(), 1.5);
 			}
 			map.notifyListeners(SWT.MouseUp, click);
+			Minimap minimap = editor.getMinimap();
+			// a click scrolls the row under the pointer to the top, not to the middle
 			text.setTopIndex(0);
 			click.y = map.getSize().y / 2;
+			int clickedRow = minimap.rowAt(click.y);
 			map.notifyListeners(SWT.MouseDown, click);
-			assertTrue(text.getTopIndex() > 180 && text.getTopIndex() < 201);
+			assertEquals(clickedRow, text.getTopIndex());
+			assertEquals(clickedRow * text.getLineHeight(), text.getTopPixel());
 			text.setTopIndex(1980);
+			clickedRow = minimap.rowAt(click.y);
 			map.notifyListeners(SWT.MouseDown, click);
-			assertTrue(text.getTopIndex() > 1750 && text.getTopIndex() < 1810);
+			assertEquals(clickedRow, text.getTopIndex());
 			assertArrayEquals(ranges, text.getSelectionRanges());
 			int width = text.getSize().x;
 			editor.showMinimap(false);
@@ -82,7 +89,6 @@ public class MinimapTest {
 			int realMax = Math.max(0, text.getLineCount() * text.getLineHeight() - text.getClientArea().height);
 			assertTrue(text.getTopPixel() > realMax);
 			// the highlight is drawn below the preview of the document, not clipped away
-			Minimap minimap = editor.getMinimap();
 			int[] past = minimap.highlight();
 			double previewScale = Math.min(3.0, map.getSize().y / (double)text.getLineCount());
 			assertEquals((int)Math.round(text.getLineCount() * previewScale), past[0], 1);
@@ -95,6 +101,92 @@ public class MinimapTest {
 			OverviewRuler ruler = new OverviewRuler(editor.getFrame(), text, theme, line -> {});
 			ruler.setMinimap(minimap);
 			assertEquals(minimap.lineY(29), ruler.markY(30), 1);
+			shell.dispose();
+		} finally {
+			display.dispose();
+		}
+	}
+
+	@Test
+	public void scrollWheelOverTheMinimapScrollsTheEditor() {
+		assumeTrue(System.getenv("DISPLAY") != null);
+		Display display = new Display();
+		try {
+			Shell shell = new Shell(display);
+			shell.setSize(700, 300);
+			shell.setLayout(new FillLayout());
+			Theme theme = new Theme(display);
+			CodeEditor editor = new CodeEditor(shell, theme, true);
+			editor.setContent("int value;\n".repeat(200));
+			editor.showMinimap(true);
+			shell.open();
+			while(display.readAndDispatch()) {
+				// let the editor lay out
+			}
+			StyledText text = editor.getControl();
+			Control[] children = editor.getFrame().getChildren();
+			Control map = children[children.length - 1];
+			text.setTopIndex(50);
+			int before = text.getTopPixel();
+			int step = LineScroll.LINES * text.getLineHeight();
+			Event wheel = new Event();
+			wheel.count = -1;
+			map.notifyListeners(SWT.MouseWheel, wheel);
+			assertEquals(before + step, text.getTopPixel());
+			wheel.count = 1;
+			map.notifyListeners(SWT.MouseWheel, wheel);
+			assertEquals(before, text.getTopPixel());
+			shell.dispose();
+		} finally {
+			display.dispose();
+		}
+	}
+
+	@Test
+	public void paintsPastTheEndOfALongFileWithoutLeavingThePreview() {
+		assumeTrue(System.getenv("DISPLAY") != null);
+		Display display = new Display();
+		try {
+			Shell shell = new Shell(display);
+			shell.setSize(700, 300);
+			shell.setLayout(new FillLayout());
+			Theme theme = new Theme(display);
+			CodeEditor editor = new CodeEditor(shell, theme, true);
+			editor.setContent("int value;\n".repeat(2000));
+			editor.showMinimap(true);
+			shell.open();
+			while(display.readAndDispatch()) {
+				// let the editor lay out
+			}
+			StyledText text = editor.getControl();
+			Control[] children = editor.getFrame().getChildren();
+			Control map = children[children.length - 1];
+			Event click = new Event();
+			click.button = 1;
+			click.y = 2;
+			map.notifyListeners(SWT.MouseDown, click);
+			Event drag = new Event();
+			drag.stateMask = SWT.BUTTON1;
+			drag.y = map.getSize().y;
+			map.notifyListeners(SWT.MouseMove, drag);
+			map.notifyListeners(SWT.MouseUp, click);
+			while(display.readAndDispatch()) {
+				// settle on the past-the-end position
+			}
+			int realMax = Math.max(0, text.getLineCount() * text.getLineHeight() - text.getClientArea().height);
+			assertTrue(text.getTopPixel() > realMax);
+			// The file is longer than the map's 400-row window and the view is past
+			// the end. Painting used to read past the bottom of the cached preview.
+			Image image = new Image(display, map.getSize().x, map.getSize().y);
+			GC gc = new GC(image);
+			Event paint = new Event();
+			paint.gc = gc;
+			try {
+				map.notifyListeners(SWT.Paint, paint);
+			} finally {
+				gc.dispose();
+				image.dispose();
+			}
 			shell.dispose();
 		} finally {
 			display.dispose();
