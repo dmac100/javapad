@@ -137,15 +137,23 @@ public class TypeIndex {
 			if(!sorted[i].simple.toLowerCase().startsWith(lower)) {
 				break;
 			}
-			result.add(sorted[i]);
+			// the lower-case scan is only the candidate range; the match itself
+			// keeps the lower-to-upper rule for typed upper-case letters
+			if(Names.matches(prefix, sorted[i].simple)) {
+				result.add(sorted[i]);
+			}
 		}
-		if(prefix.length() >= 2 && result.size() < limit) {
-			for(Entry e : sorted) {
-				if(result.size() >= limit) {
-					break;
-				}
-				if(!e.simple.toLowerCase().startsWith(lower) && Names.matches(prefix, e.simple)) {
-					result.add(e);
+		// initials and then fuzzy letter matches; both after the sorted prefix run,
+		// and initials first so an acronym is not crowded out by loose matches
+		if(prefix.length() >= 2) {
+			for(int score = 1; score <= 2 && result.size() < limit; score++) {
+				for(Entry e : sorted) {
+					if(result.size() >= limit) {
+						break;
+					}
+					if(!e.simple.toLowerCase().startsWith(lower) && Names.score(prefix, e.simple) == score) {
+						result.add(e);
+					}
 				}
 			}
 		}

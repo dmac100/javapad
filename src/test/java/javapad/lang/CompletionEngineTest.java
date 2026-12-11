@@ -23,7 +23,7 @@ public class CompletionEngineTest {
 	public static void setUp() throws Exception {
 		dir = Files.createTempDirectory("ce").toFile();
 		new File(dir, "src/p").mkdirs();
-		Files.write(new File(dir, "src/p/Base.java").toPath(), ("package p;\npublic class Base {\n\tprotected int baseField;\n\tpublic void baseMethod(String s) {}\n\tpublic static int util() { return 1; }\n}\n").getBytes());
+		Files.write(new File(dir, "src/p/Base.java").toPath(), ("package p;\npublic class Base {\n\tprotected int baseField;\n\tpublic void baseMethod(String s) {}\n\tpublic void setWord(String s) {}\n\tpublic static int util() { return 1; }\n}\n").getBytes());
 		Files.write(new File(dir, "src/p/Other.java").toPath(), ("package p;\npublic class Other {\n\tpublic String name;\n\tpublic int count(int a, String b) { return 0; }\n\tpublic static final int MAX = 3;\n}\n").getBytes());
 		file = new File(dir, "src/p/A.java");
 		project = EclipseProject.open(dir);
@@ -183,5 +183,18 @@ public class CompletionEngineTest {
 	public void incompleteCodeAfterCaretStillWorks() {
 		List<String> n = names(wrap("param.|\n\t\tint x = 1;"));
 		assertTrue(n.contains("length"));
+	}
+
+	@Test
+	public void partialAndCaseInsensitiveMatches() {
+		// "cnt" is not a prefix of count, but its letters appear in order
+		assertTrue(names(wrap("other.cnt|")).contains("count"));
+		// members of the enclosing class, typed as partial letters
+		assertTrue(names(wrap("bsm|")).contains("baseMethod"));
+		// the letters of setWord in order, skipping the t
+		assertTrue(names(wrap("sewor|")).contains("setWord"));
+		// only lower to upper: upper-case typing must match the real case
+		assertFalse(names(wrap("BSM|")).contains("baseMethod"));
+		assertFalse(names(wrap("SEWOR|")).contains("setWord"));
 	}
 }

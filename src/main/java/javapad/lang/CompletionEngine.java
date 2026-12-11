@@ -8,7 +8,6 @@ import com.sun.source.util.Trees;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -96,16 +95,16 @@ public class CompletionEngine {
 				identifierProposals(r, index, path, text, prefix, typesOnly, annotation, out);
 			}
 		}
-		return new Completions(start, finish(out));
+		return new Completions(start, finish(out, prefix));
 	}
 
-	static List<Proposal> finish(List<Proposal> proposals) {
+	static List<Proposal> finish(List<Proposal> proposals, String prefix) {
 		Map<String, Proposal> unique = new LinkedHashMap<String, Proposal>();
 		for(Proposal p : proposals) {
 			unique.putIfAbsent(p.kind + ":" + p.label, p);
 		}
 		List<Proposal> list = new ArrayList<Proposal>(unique.values());
-		list.sort(Comparator.comparingInt((Proposal p) -> p.rank).thenComparing(p -> p.name.toLowerCase()).thenComparing(p -> p.label));
+		list.sort(Names.order(prefix));
 		return list.size() > LIMIT ? new ArrayList<Proposal>(list.subList(0, LIMIT)) : list;
 	}
 
@@ -124,7 +123,7 @@ public class CompletionEngine {
 				out.add(new Proposal(Proposal.TYPE, e.simple, e.simple, e.pkg, e.simple + ";", null, false, 20));
 			}
 		}
-		return new Completions(offset - prefix.length(), finish(out));
+		return new Completions(offset - prefix.length(), finish(out, prefix));
 	}
 
 	static Scope scopeAt(Trees trees, TreePath path) {
@@ -328,7 +327,7 @@ public class CompletionEngine {
 		}
 		if(!typesOnly && !prefix.isEmpty()) {
 			for(String kw : KEYWORDS) {
-				if(kw.startsWith(prefix) && !kw.equals(prefix)) {
+				if(Names.matches(prefix, kw) && !kw.equalsIgnoreCase(prefix)) {
 					out.add(new Proposal(Proposal.KEYWORD, kw, kw, "keyword", kw, null, false, 30));
 				}
 			}

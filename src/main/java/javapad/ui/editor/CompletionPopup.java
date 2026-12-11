@@ -103,6 +103,8 @@ public class CompletionPopup {
 				shown.add(p);
 			}
 		}
+		// the best matches for the text typed now come first
+		shown.sort(Names.order(prefix));
 		return !shown.isEmpty();
 	}
 
