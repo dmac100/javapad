@@ -414,6 +414,14 @@ public class MainWindow {
 		}
 	}
 
+	public void setWordWrap(boolean wrapped) {
+		theme.wordWrap = wrapped;
+		Theme.saveWordWrap(wrapped);
+		for(EditorTab tab : editors.tabs()) {
+			tab.editor.setWordWrap(wrapped);
+		}
+	}
+
 	public void chooseFont() {
 		FontDialog dialog = new FontDialog(shell);
 		dialog.setFontList(theme.font.getFontData());

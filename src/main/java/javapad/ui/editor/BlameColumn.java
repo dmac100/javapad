@@ -86,7 +86,8 @@ class BlameColumn {
 			}
 			int start = text.getOffsetAtLine(line);
 			int y = text.getLinePixel(line);
-			int height = text.getLineHeight(start);
+			// a wrapped line's block covers all of its rows
+			int height = Math.max(1, text.getLinePixel(line + 1) - y);
 			int[] rgb = blame.shade(origin, theme.dark);
 			gc.setBackground(color(rgb));
 			gc.fillRectangle(0, y, right, height);
@@ -117,7 +118,7 @@ class BlameColumn {
 			return null;
 		}
 		int line = text.getLineIndex(y);
-		if(line < 0 || line >= text.getLineCount() || y >= text.getLinePixel(line) + text.getLineHeight(text.getOffsetAtLine(line))) {
+		if(line < 0 || line >= text.getLineCount() || y >= text.getLinePixel(line + 1)) {
 			return null;
 		}
 		return x >= 0 && x < blockRight(line) ? blame.line(line) : null;

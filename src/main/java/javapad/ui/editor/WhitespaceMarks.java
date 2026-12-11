@@ -19,7 +19,6 @@ public class WhitespaceMarks {
 		for(int line = first; line < Math.min(lines, first + visible); line++) {
 			String content = text.getLine(line);
 			int start = text.getOffsetAtLine(line);
-			int y = text.getLinePixel(line);
 			int lineHeight = text.getLineHeight(start);
 			for(int i = 0; i < content.length(); i++) {
 				char c = content.charAt(i);
@@ -28,10 +27,11 @@ public class WhitespaceMarks {
 				}
 				Point from = text.getLocationAtOffset(start + i);
 				Point to = text.getLocationAtOffset(start + i + 1);
-				if(to.x < 0 || from.x > width) {
+				if(to.x < 0 || from.x > width || to.y != from.y) {
 					continue;
 				}
-				int mid = y + lineHeight / 2;
+				// the offset's own y, so marks on a wrapped line follow its rows
+				int mid = from.y + lineHeight / 2;
 				if(c == ' ') {
 					gc.fillRectangle((from.x + to.x) / 2 - 1, mid, 3, 3);
 				} else if(to.x - from.x > 4) {
@@ -45,7 +45,7 @@ public class WhitespaceMarks {
 			String label = ending.replace("\r", "\u2190").replace("\n", "\u2193");
 			Point at = text.getLocationAtOffset(end);
 			if(!label.isEmpty() && at.x < width) {
-				gc.drawString(label, at.x + 4, y, true);
+				gc.drawString(label, at.x + 4, at.y, true);
 			}
 		}
 		gc.setAlpha(255);

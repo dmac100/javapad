@@ -28,6 +28,7 @@ public class OverviewRuler {
 	private final Canvas canvas;
 	private final StyledText text;
 	private final Theme theme;
+	private final VisualLines visual;
 	private final IntConsumer goToLine;
 	// when the minimap is shown, its line positions place the marks instead of the whole height
 	private Minimap minimap;
@@ -38,12 +39,19 @@ public class OverviewRuler {
 	private final Cursor hand;
 
 	OverviewRuler(Composite parent, StyledText text, Theme theme, IntConsumer goToLine) {
+		this(parent, text, theme, new VisualLines(text), goToLine);
+	}
+
+	OverviewRuler(Composite parent, StyledText text, Theme theme, VisualLines visual, IntConsumer goToLine) {
 		this.text = text;
 		this.theme = theme;
+		this.visual = visual;
 		this.goToLine = goToLine;
 		canvas = new Canvas(parent, SWT.DOUBLE_BUFFERED);
 		canvas.addListener(SWT.Paint, e -> paint(e.gc));
 		canvas.addListener(SWT.Resize, e -> canvas.redraw());
+		// re-wrapping at a new editor width changes where each line's marks go
+		text.addListener(SWT.Resize, e -> canvas.redraw());
 		canvas.addListener(SWT.MouseDown, e -> click(e));
 		canvas.addListener(SWT.MouseMove, e -> hover(e));
 		hand = new Cursor(canvas.getDisplay(), SWT.CURSOR_HAND);
@@ -76,11 +84,14 @@ public class OverviewRuler {
 	// the top of the mark for a line (1-based)
 	int markY(int line) {
 		int lines = Math.max(1, text.getLineCount());
+		int lineIndex = Math.max(0, Math.min(line, lines) - 1);
+		int row = visual.rowOfLine(lineIndex);
 		if(minimap != null && minimap.isShown()) {
-			return minimap.lineY(Math.max(0, Math.min(line, lines) - 1));
+			return minimap.rowY(row);
 		}
+		int rows = visual.totalRows();
 		int h = canvas.getClientArea().height - MARK_HEIGHT;
-		return (int)((long)(Math.min(line, lines) - 1) * h / lines);
+		return (int)((long)row * h / rows);
 	}
 
 	void paint(GC gc) {

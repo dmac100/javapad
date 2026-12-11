@@ -18,12 +18,15 @@ public class Theme {
 	private static final File MINIMAP_PREFERENCE = new File(System.getProperty("user.home"), ".javapad/minimap");
 
 	static final File WHITESPACE_PREFERENCE = new File(System.getProperty("user.home"), ".javapad/whitespace");
+	private static final File WORD_WRAP_PREFERENCE = new File(System.getProperty("user.home"), ".javapad/wordwrap");
 
 	public Font font;
 	public boolean dark;
 	// whether the editors draw spaces, tabs and line ends
 	public boolean showWhitespace = loadWhitespace();
 	public boolean showMinimap = loadShown(MINIMAP_PREFERENCE);
+	// whether long lines wrap instead of scrolling sideways
+	public boolean wordWrap = loadWordWrap();
 	public Color background;
 	public Color foreground;
 	public Color sidebar;
@@ -121,6 +124,23 @@ public class Theme {
 
 	public static void saveMinimap(boolean shown) {
 		saveShown(MINIMAP_PREFERENCE, shown);
+	}
+
+	public static boolean loadWordWrap() {
+		try {
+			return Files.readString(WORD_WRAP_PREFERENCE.toPath()).trim().equals("wrapped");
+		} catch(Exception e) {
+			return false;
+		}
+	}
+
+	public static void saveWordWrap(boolean wrapped) {
+		try {
+			WORD_WRAP_PREFERENCE.getParentFile().mkdirs();
+			Files.writeString(WORD_WRAP_PREFERENCE.toPath(), wrapped ? "wrapped" : "unwrapped");
+		} catch(Exception e) {
+			// the word wrap preference is optional
+		}
 	}
 
 	private static void saveShown(File preference, boolean shown) {

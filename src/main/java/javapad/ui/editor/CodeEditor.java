@@ -44,6 +44,7 @@ import org.eclipse.swt.widgets.Listener;
 public class CodeEditor {
 	private final Composite frame;
 	private final StyledText text;
+	private final VisualLines visual;
 	private final OverviewRuler ruler;
 	private final Minimap minimap;
 	private final Theme theme;
@@ -154,12 +155,16 @@ public class CodeEditor {
 		text.setBackground(theme.background);
 		text.setForeground(theme.foreground);
 		text.setTabs(TAB_WIDTH);
-		ruler = new OverviewRuler(frame, text, theme, line -> goTo(line, 1));
+		text.setWordWrap(theme.wordWrap);
+		visual = new VisualLines(text);
+		// wrapping changes the row count when the editor's width changes
+		text.addListener(SWT.Resize, e -> visual.invalidate());
+		ruler = new OverviewRuler(frame, text, theme, visual, line -> goTo(line, 1));
 		GridData rulerData = new GridData(SWT.FILL, SWT.FILL, false, true);
 		rulerData.widthHint = OverviewRuler.WIDTH;
 		ruler.getControl().setLayoutData(rulerData);
 		pastEnd = new ScrollPastEnd(text);
-		minimap = new Minimap(frame, text, theme, java, line -> line < lineStates.size() ? lineStates.get(line) : JavaLexer.STATE_NORMAL, pastEnd);
+		minimap = new Minimap(frame, text, theme, java, line -> line < lineStates.size() ? lineStates.get(line) : JavaLexer.STATE_NORMAL, pastEnd, visual);
 		ruler.setMinimap(minimap);
 		text.addListener(SWT.Paint, e -> {
 			paintWhitespace(e.gc);
@@ -348,6 +353,7 @@ public class CodeEditor {
 	}
 
 	public void restyle() {
+		visual.invalidate();
 		minimap.invalidate();
 		text.setFont(theme.font);
 		text.setBackground(theme.background);
@@ -465,6 +471,13 @@ public class CodeEditor {
 		text.redraw();
 	}
 
+	public void setWordWrap(boolean wrapped) {
+		text.setWordWrap(wrapped);
+		visual.invalidate();
+		minimap.invalidate();
+		ruler.redraw();
+	}
+
 	public void showMinimap(boolean shown) {
 		minimap.setShown(shown);
 		ruler.redraw();
@@ -507,7 +520,10 @@ public class CodeEditor {
 		int visible = text.getClientArea().height / Math.max(1, text.getLineHeight()) + 2;
 		for(int line = first; line < Math.min(lines, first + visible); line++) {
 			if(changedLines.contains(line)) {
-				gc.fillRectangle(0, text.getLinePixel(line), 3, text.getLineHeight(text.getOffsetAtLine(line)));
+				int top = text.getLinePixel(line);
+				// a wrapped line's bar covers all of its rows
+				int height = text.getLinePixel(line + 1) - top;
+				gc.fillRectangle(0, top, 3, Math.max(1, height));
 			}
 		}
 	}
@@ -810,6 +826,7 @@ public class CodeEditor {
 	}
 
 	void modified(ExtendedModifyEvent e) {
+		visual.invalidate();
 		minimap.invalidate();
 		codeMask = null;
 		occurrenceRequest++;

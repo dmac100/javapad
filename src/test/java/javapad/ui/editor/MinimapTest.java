@@ -100,4 +100,65 @@ public class MinimapTest {
 			display.dispose();
 		}
 	}
+
+	@Test
+	public void wrappedLinesShareTheirRowsWithTheMapAndRuler() {
+		assumeTrue(System.getenv("DISPLAY") != null);
+		Display display = new Display();
+		try {
+			Shell shell = new Shell(display);
+			shell.setSize(500, 320);
+			shell.setLayout(new FillLayout());
+			Theme theme = new Theme(display);
+			CodeEditor editor = new CodeEditor(shell, theme, true);
+			StringBuilder content = new StringBuilder();
+			content.append("int a = ").append("1 + ".repeat(120)).append("0;\n");
+			content.append("int b = ").append("1 + ".repeat(60)).append("0;\n");
+			content.append("int c;\n");
+			editor.setContent(content.toString());
+			editor.showMinimap(true);
+			editor.setWordWrap(true);
+			shell.open();
+			while(display.readAndDispatch()) {
+				// let the editor lay out its wrapped lines
+			}
+			StyledText text = editor.getControl();
+			VisualLines visual = new VisualLines(text);
+			assertTrue(visual.totalRows() > text.getLineCount());
+			assertTrue(visual.rowsInLine(0) > 1);
+			assertEquals(visual.rowsInLine(0), visual.rowOfLine(1));
+			assertEquals(1, visual.lineAtRow(visual.rowOfLine(1)));
+			// the row starts split the line into the same rows the geometry counts
+			int[] starts = visual.rowStarts(0);
+			assertEquals(visual.rowsInLine(0) + 1, starts.length);
+			assertEquals(0, starts[0]);
+			assertEquals(text.getLine(0).length(), starts[starts.length - 1]);
+			StringBuilder joined = new StringBuilder();
+			for(int i = 0; i < starts.length - 1; i++) {
+				joined.append(text.getLine(0), starts[i], starts[i + 1]);
+			}
+			assertEquals(text.getLine(0), joined.toString());
+			Minimap minimap = editor.getMinimap();
+			assertEquals(visual.totalRows(), minimap.rowsIn(0, visual.totalRows()).size());
+			assertTrue(minimap.lineY(1) > minimap.lineY(0));
+			Shell rulerShell = new Shell(display);
+			rulerShell.setLayout(new FillLayout());
+			OverviewRuler ruler = new OverviewRuler(rulerShell, text, theme, visual, line -> {});
+			rulerShell.setSize(20, 300);
+			rulerShell.open();
+			while(display.readAndDispatch()) {
+				// let the ruler get its size
+			}
+			ruler.setMinimap(minimap);
+			assertEquals(minimap.lineY(1), ruler.markY(2), 1);
+			// without the map the ruler still places marks by visual rows, not lines
+			ruler.setMinimap(null);
+			assertTrue(ruler.markY(2) > ruler.markY(1));
+			assertTrue(ruler.markY(3) > ruler.markY(2));
+			rulerShell.dispose();
+			shell.dispose();
+		} finally {
+			display.dispose();
+		}
+	}
 }

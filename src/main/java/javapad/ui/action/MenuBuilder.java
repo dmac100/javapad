@@ -167,6 +167,14 @@ public class MenuBuilder {
 			whitespaceItem.setSelection(!whitespaceItem.getSelection());
 			w.showWhitespace(whitespaceItem.getSelection());
 		});
+		MenuItem wrapItem = new MenuItem(view, SWT.CHECK);
+		wrapItem.setText("Word Wrap");
+		wrapItem.setSelection(w.theme.wordWrap);
+		wrapItem.addListener(SWT.Selection, e -> w.setWordWrap(wrapItem.getSelection()));
+		commands.add("View > Word Wrap", () -> {
+			wrapItem.setSelection(!wrapItem.getSelection());
+			w.setWordWrap(wrapItem.getSelection());
+		});
 		menuItem(view, "Editor Font...", 0, () -> w.chooseFont());
 		MenuItem showItem = new MenuItem(view, SWT.CASCADE);
 		showItem.setText("Show");
