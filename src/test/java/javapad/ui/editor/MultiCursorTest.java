@@ -111,6 +111,17 @@ public class MultiCursorTest {
 	}
 
 	@Test
+	public void ctrlDDeletesEverySelectedLine() {
+		editor.setContent("one\ntwo\nthree\nfour");
+		// from the middle of the second line to the middle of the fourth
+		text.setSelection(text.getOffsetAtLine(1) + 1, text.getOffsetAtLine(3) + 2);
+		key('d', (char)4, SWT.CTRL);
+		assertEquals("one\n", text.getText());
+		key('z', (char)26, SWT.CTRL);
+		assertEquals("one\ntwo\nthree\nfour", text.getText());
+	}
+
+	@Test
 	public void addCursorsAboveAndBelowEachCurrentCursor() {
 		editor.setContent("abc\r\ndef\r\nghi\r\njkl");
 		text.setSelection(6);

@@ -1439,7 +1439,7 @@ public class CodeEditor {
 		}
 		if(ctrl && e.keyCode == 'd') {
 			e.doit = false;
-			edits.deleteLine();
+			edits.deleteLines(text.getSelectionRanges());
 			return true;
 		}
 		if(ctrl && e.keyCode == SWT.ARROW_UP) {

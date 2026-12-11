@@ -103,8 +103,13 @@ public class LineEdits {
 
 	void deleteLines(int[] ranges) {
 		BitSet lines = selectedLines(ranges);
-		for(int line = lines.length() - 1; line >= 0; line = lines.previousSetBit(line - 1)) {
-			deleteLine(line);
+		// from the bottom up, one edit per run of lines so one undo brings the run back
+		for(int last = lines.length() - 1; last >= 0;) {
+			int first = lines.previousClearBit(last) + 1;
+			int start = text.getOffsetAtLine(first);
+			int end = last + 1 < text.getLineCount() ? text.getOffsetAtLine(last + 1) : text.getOffsetAtLine(last) + text.getLine(last).length();
+			text.replaceTextRange(start, end - start, "");
+			last = lines.previousSetBit(first - 1);
 		}
 	}
 
@@ -159,16 +164,6 @@ public class LineEdits {
 			text.setCaretOffset(target);
 		}
 		text.showSelection();
-	}
-
-	void deleteLine() {
-		deleteLine(text.getLineAtOffset(text.getCaretOffset()));
-	}
-
-	private void deleteLine(int line) {
-		int start = text.getOffsetAtLine(line);
-		int end = line + 1 < text.getLineCount() ? text.getOffsetAtLine(line + 1) : start + text.getLine(line).length();
-		text.replaceTextRange(start, end - start, "");
 	}
 
 	// the line break after a line: whatever lies between its text and the next line, or the widget's default after the last line
