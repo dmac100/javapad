@@ -126,8 +126,9 @@ public class MenuBuilder {
 		// Alt+Shift+Up and Alt+Shift+Down are handled by the editor itself
 		menuItem(edit, "Expand Selection", 0, () -> w.withEditor(t -> t.editor.expandSelection()));
 		menuItem(edit, "Shrink Selection", 0, () -> w.withEditor(t -> t.editor.shrinkSelection()));
-		menuItem(edit, "Add Cursors Above", 0, () -> w.withEditor(t -> t.editor.addCursorsVertically(true)));
-		menuItem(edit, "Add Cursors Below", 0, () -> w.withEditor(t -> t.editor.addCursorsVertically(false)));
+		// no menu items: the editor keys (Ctrl+Shift+Up/Down) run these, and the command list
+		commands.add("Edit > Add Cursors Above", () -> w.withEditor(t -> t.editor.addCursorsVertically(true)));
+		commands.add("Edit > Add Cursors Below", () -> w.withEditor(t -> t.editor.addCursorsVertically(false)));
 		Menu view = submenu(bar, "View");
 		MenuItem darkItem = new MenuItem(view, SWT.CHECK);
 		darkItem.setText("Dark Mode");
@@ -137,14 +138,14 @@ public class MenuBuilder {
 			darkItem.setSelection(!darkItem.getSelection());
 			w.setDark(darkItem.getSelection());
 		});
-		menuItem(view, "Maximize / Restore Editor", SWT.MOD1 | 'M', () -> w.toggleEditorMaximized());
-		menuItem(view, "Maximize Side View", 0, () -> w.maximizeArea(MainWindow.SIDE));
-		menuItem(view, "Maximize Bottom View", 0, () -> w.maximizeArea(MainWindow.BOTTOM));
-		menuItem(view, "Minimize Side View", 0, () -> w.minimizeArea(MainWindow.SIDE));
-		menuItem(view, "Minimize Bottom View", 0, () -> w.minimizeArea(MainWindow.BOTTOM));
-		menuItem(view, "Restore Layout", 0, () -> w.restoreLayout());
-		new MenuItem(view, SWT.SEPARATOR);
-		MenuItem toolbarItem = new MenuItem(view, SWT.CHECK);
+		// no menu items: the tab strip's buttons (and Ctrl+M for the editor) run these, and the command list
+		commands.add("View > Maximize / Restore Editor", () -> w.toggleEditorMaximized());
+		commands.add("View > Maximize Side View", () -> w.maximizeArea(MainWindow.SIDE));
+		commands.add("View > Maximize Bottom View", () -> w.maximizeArea(MainWindow.BOTTOM));
+		commands.add("View > Minimize Side View", () -> w.minimizeArea(MainWindow.SIDE));
+		commands.add("View > Minimize Bottom View", () -> w.minimizeArea(MainWindow.BOTTOM));
+		commands.add("View > Restore Layout", () -> w.restoreLayout());
+		new MenuItem(view, SWT.SEPARATOR);		MenuItem toolbarItem = new MenuItem(view, SWT.CHECK);
 		toolbarItem.setText("Show Toolbar");
 		toolbarItem.setSelection(w.toolbarShown());
 		toolbarItem.addListener(SWT.Selection, e -> w.showToolbar(toolbarItem.getSelection()));

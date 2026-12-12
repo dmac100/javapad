@@ -68,6 +68,8 @@ public class CodeEditor {
 	private Edit lastCursorEdit;
 	private Runnable modifyHook;
 	private Runnable compileHook;
+	// Ctrl+M, set by the window: maximizes or restores the editor
+	private Runnable maximizeHook;
 	private final Completion completion;
 	private final LineEdits edits;
 	private final ScrollPastEnd pastEnd;
@@ -434,6 +436,10 @@ public class CodeEditor {
 
 	public void setCompileHook(Runnable hook) {
 		compileHook = hook;
+	}
+
+	public void setMaximizeHook(Runnable hook) {
+		maximizeHook = hook;
 	}
 
 	public void setModifyHook(Runnable hook) {
@@ -1536,6 +1542,13 @@ public class CodeEditor {
 			e.doit = false;
 			if(compileHook != null) {
 				compileHook.run();
+			}
+			return true;
+		}
+		if(ctrl && e.keyCode == 'm') {
+			e.doit = false;
+			if(maximizeHook != null) {
+				maximizeHook.run();
 			}
 			return true;
 		}

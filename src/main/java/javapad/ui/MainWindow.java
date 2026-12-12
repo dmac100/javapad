@@ -405,6 +405,7 @@ public class MainWindow {
 	void tabOpened(EditorTab tab) {
 		new EditorMenu(this).attach(tab);
 		git.loadBaseline(tab);
+		tab.editor.setMaximizeHook(() -> toggleEditorMaximized());
 		if(!tab.isLibrary()) {
 			tab.editor.setBreakpoints(run.breakpointSource(tab.file));
 			tab.editor.setDebugHover((line, word) -> run.debugHover(tab.file, line, word));
