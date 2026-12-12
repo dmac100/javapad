@@ -120,6 +120,9 @@ public class Repl {
 	private final Debugger debugger;
 	private final AtomicLong counter = new AtomicLong();
 	private final List<Debugger.Variable> variables = new ArrayList<Debugger.Variable>();
+	// the imports of the file of the last stop, which the snippets outside a class also keep
+	private final List<String> sourceImports = new ArrayList<String>();
+	private final List<String> sourceStaticImports = new ArrayList<String>();
 	// imports typed into the REPL, kept for the snippets of this session
 	private final List<String> sessionImports = new ArrayList<String>();
 	// REPL variables that the current frame also has as a parameter or local, so its own value is hidden
@@ -158,6 +161,12 @@ public class Repl {
 		this.variables.clear();
 		this.variables.addAll(variables);
 		packageName = ImportEditor.packageOf(this.sourceText);
+		sourceImports.clear();
+		sourceStaticImports.clear();
+		if(!this.sourceText.isEmpty()) {
+			sourceImports.addAll(ImportEditor.imports(this.sourceText, false));
+			sourceStaticImports.addAll(ImportEditor.imports(this.sourceText, true));
+		}
 		locate();
 		shadowed.clear();
 		for(SessionVariable v : session) {
@@ -285,27 +294,33 @@ public class Repl {
 		if(usesSlots) {
 			arguments.add(slots);
 		}
-		for(Debugger.Variable v : variables) {
-			arguments.add(v.raw);
+		Debugger.Invocation invocation;
+		if(frameMode()) {
+			for(Debugger.Variable v : variables) {
+				arguments.add(v.raw);
+			}
+			// the snippet is a nestmate of the stopped class at run time: a private lookup of it defines the class
+			Compiled bootstrap = bootstrap(compiled.bytes, nestHost);
+			if(bootstrap.errors != null) {
+				session.removeAll(added);
+				result.error = true;
+				result.lines.addAll(bootstrap.errors);
+				return result;
+			}
+			Debugger.Invocation defined = debugger.invoke(frameIndex, bootstrap.className, bootstrap.bytes, new ArrayList<Value>());
+			if(defined.error || !(defined.value instanceof ClassObjectReference)) {
+				session.removeAll(added);
+				result.error = true;
+				result.lines.add(defined.text);
+				return result;
+			}
+			ReferenceType type = ((ClassObjectReference)defined.value).reflectedType();
+			Value enclosing = inner ? frameValue("this") : null;
+			invocation = debugger.invoke(type, "run", enclosing, arguments);
+		} else {
+			// outside any class, while the program runs: a plain class in one of its threads
+			invocation = debugger.invokeRunning(compiled.className, compiled.bytes, arguments);
 		}
-		// the snippet is a nestmate of the stopped class at run time: a private lookup of it defines the class
-		Compiled bootstrap = bootstrap(compiled.bytes, nestHost);
-		if(bootstrap.errors != null) {
-			session.removeAll(added);
-			result.error = true;
-			result.lines.addAll(bootstrap.errors);
-			return result;
-		}
-		Debugger.Invocation defined = debugger.invoke(frameIndex, bootstrap.className, bootstrap.bytes, new ArrayList<Value>());
-		if(defined.error || !(defined.value instanceof ClassObjectReference)) {
-			session.removeAll(added);
-			result.error = true;
-			result.lines.add(defined.text);
-			return result;
-		}
-		ReferenceType type = ((ClassObjectReference)defined.value).reflectedType();
-		Value enclosing = inner ? frameValue("this") : null;
-		Debugger.Invocation invocation = debugger.invoke(type, "run", enclosing, arguments);
 		result.error = invocation.error;
 		result.lines.add(invocation.text);
 		if(compiled.warning != null) {
@@ -464,14 +479,32 @@ public class Repl {
 	// The run method, nested in the stopped class: loads of the REPL's variables, the body, their stores, the result.
 	Compiled compileSnippet(String loads, String body, String stores, boolean usesSlots) {
 		String simple = "JpRepl" + counter.incrementAndGet();
+		boolean frame = frameMode();
 		StringBuilder method = new StringBuilder();
-		method.append(inner ? "" : "static ").append("Object run(").append(evalParameters(usesSlots)).append(") throws Throwable {\n");
+		method.append(frame && inner ? "" : "static ").append("Object run(").append(evalParameters(usesSlots)).append(") throws Throwable {\n");
 		appendLines(method, loads, 3);
 		appendLines(method, body, 3);
 		appendLines(method, stores, 3);
 		method.append("\t\t\treturn __result;\n");
 		method.append("\t\t}");
-		return compileNested(simple, method.toString());
+		if(frame) {
+			return compileNested(simple, method.toString());
+		}
+		// outside any class: a class of its own, with the REPL's imports
+		StringBuilder source = new StringBuilder();
+		for(String line : sourceImports) {
+			source.append("import ").append(line).append(";\n");
+		}
+		for(String line : sourceStaticImports) {
+			source.append("import static ").append(line).append(";\n");
+		}
+		for(String line : sessionImports) {
+			source.append(line).append('\n');
+		}
+		source.append("public class ").append(simple).append(" {\n");
+		appendLines(source, method.toString(), 1);
+		source.append("}\n");
+		return compileIn(simple, source.toString(), "");
 	}
 
 	// Inserts a nested class into the real source of the stopped class and compiles the whole file.
@@ -499,6 +532,11 @@ public class Repl {
 			}
 			sb.append(line).append('\n');
 		}
+	}
+
+	// Whether there is a stopped frame to compile and run in; otherwise snippets run outside any class.
+	boolean frameMode() {
+		return debugger != null && debugger.isStopped();
 	}
 
 	// The offset of the class's closing brace.
@@ -576,6 +614,9 @@ public class Repl {
 		if(usesSlots) {
 			sb.append("Object[] __slots");
 		}
+		if(!frameMode()) {
+			return sb.toString();
+		}
 		for(Debugger.Variable v : variables) {
 			if(sb.length() > 0) {
 				sb.append(", ");
@@ -588,11 +629,13 @@ public class Repl {
 	// The completion unit's parameters: the frame's variables and the REPL's, so both are in scope.
 	String completionParameters() {
 		StringBuilder sb = new StringBuilder();
-		for(Debugger.Variable v : variables) {
-			if(sb.length() > 0) {
-				sb.append(", ");
+		if(frameMode()) {
+			for(Debugger.Variable v : variables) {
+				if(sb.length() > 0) {
+					sb.append(", ");
+				}
+				sb.append(sourceType(v.type)).append(' ').append(v.name.equals("this") ? "__this" : v.name);
 			}
-			sb.append(sourceType(v.type)).append(' ').append(v.name.equals("this") ? "__this" : v.name);
 		}
 		for(SessionVariable v : session) {
 			if(parameterNames().contains(v.name)) {
@@ -608,6 +651,9 @@ public class Repl {
 
 	List<String> parameterNames() {
 		List<String> names = new ArrayList<String>();
+		if(!frameMode()) {
+			return names;
+		}
 		for(Debugger.Variable v : variables) {
 			names.add(v.name.equals("this") ? "__this" : v.name);
 		}
@@ -739,12 +785,26 @@ public class Repl {
 		return sb.toString();
 	}
 
-	// The unit that javac completes in: a nested class of the stopped class, with the frame's context around
-	// the user's text.
+	// The unit that javac completes in: a nested class of the stopped class, or a class of its own while the
+	// program runs, with the frame's context around the user's text.
 	public Wrapper completionUnit(String text, int cursor) {
-		int at = insertionPoint();
+		int at = frameMode() ? insertionPoint() : -1;
 		if(at < 0) {
-			return new Wrapper(file, text, 0, cursor);
+			StringBuilder sb = new StringBuilder();
+			for(String line : sourceImports) {
+				sb.append("import ").append(line).append(";\n");
+			}
+			for(String line : sourceStaticImports) {
+				sb.append("import static ").append(line).append(";\n");
+			}
+			for(String line : sessionImports) {
+				sb.append(line).append('\n');
+			}
+			sb.append("class JpReplCompletion {\n\tvoid run(").append(completionParameters()).append(") {\n\t\t");
+			int start = sb.length();
+			sb.append(text);
+			sb.append("\n\t}\n}\n");
+			return new Wrapper(null, sb.toString(), start, start + cursor);
 		}
 		int[] caret = {cursor};
 		String input = hasThis() ? rewriteThis(text, caret) : text;
@@ -761,6 +821,9 @@ public class Repl {
 	}
 
 	boolean hasThis() {
+		if(!frameMode()) {
+			return false;
+		}
 		for(Debugger.Variable v : variables) {
 			if(v.name.equals("this")) {
 				return true;
@@ -873,12 +936,16 @@ public class Repl {
 	}
 
 	JavacTask task(String source) {
+		return task(source, "JpRepl.java");
+	}
+
+	JavacTask task(String source, String fileName) {
 		JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
 		if(compiler == null) {
 			return null;
 		}
 		DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<JavaFileObject>();
-		JavaFileObject unit = new SimpleJavaFileObject(URI.create("string:///JpRepl.java"), JavaFileObject.Kind.SOURCE) {
+		JavaFileObject unit = new SimpleJavaFileObject(URI.create("string:///" + fileName), JavaFileObject.Kind.SOURCE) {
 			public CharSequence getCharContent(boolean ignoreEncodingErrors) {
 				return source;
 			}
@@ -940,7 +1007,7 @@ public class Repl {
 			return result;
 		}
 		try {
-			JavacTask task = task(source);
+			JavacTask task = task(source, className + ".java");
 			CompilationUnitTree unit = task.parse().iterator().next();
 			task.analyze();
 			Trees trees = Trees.instance(task);
@@ -1019,6 +1086,11 @@ public class Repl {
 
 	// Compiles one generated class; errors are the compiler's messages, or null when it worked.
 	Compiled compile(String simpleName, String source) {
+		return compileIn(simpleName, source, packageName);
+	}
+
+	// Compiles one generated class in a package (empty for a class outside any class).
+	Compiled compileIn(String simpleName, String source, String pkg) {
 		Compiled result = new Compiled();
 		File dir = null;
 		try {
@@ -1028,7 +1100,7 @@ public class Repl {
 				return result;
 			}
 			dir = Files.createTempDirectory("javapad-repl").toFile();
-			File sourceFile = new File(dir, "src/" + (packageName.isEmpty() ? "" : packageName.replace('.', '/') + "/") + simpleName + ".java");
+			File sourceFile = new File(dir, "src/" + (pkg.isEmpty() ? "" : pkg.replace('.', '/') + "/") + simpleName + ".java");
 			sourceFile.getParentFile().mkdirs();
 			Files.write(sourceFile.toPath(), source.getBytes(StandardCharsets.UTF_8));
 			DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<JavaFileObject>();
@@ -1043,7 +1115,8 @@ public class Repl {
 				files.close();
 			}
 			result.source = source;
-			result.className = packageName.isEmpty() ? simpleName : packageName + "." + simpleName;
+			result.simpleName = simpleName;
+			result.className = pkg.isEmpty() ? simpleName : pkg + "." + simpleName;
 			result.bytes = Files.readAllBytes(new File(bin, result.className.replace('.', '/') + ".class").toPath());
 			return result;
 		} catch(Exception e) {

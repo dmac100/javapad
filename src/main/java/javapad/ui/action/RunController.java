@@ -315,6 +315,7 @@ public class RunController {
 			}
 		}, debugListener(generation));
 		debugger = d;
+		debugPane.started(d);
 		debugPane.running();
 		List<String> result = new ArrayList<String>(command);
 		result.add(1, d.agentArgument());

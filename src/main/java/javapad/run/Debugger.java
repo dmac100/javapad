@@ -48,6 +48,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 // The debugger: it attaches to a program started with the JDWP agent, stops it at breakpoints, steps through it and
 // reads the values of its variables. The event loop runs on its own thread; the listener is called from there, so the
@@ -171,6 +174,9 @@ public class Debugger {
 	private boolean holding;
 	// a breakpoint change that came in during an evaluation, applied when it ends
 	private boolean breakpointsPending;
+	// the running-mode evaluation waiting for its one-step suspension, and a step event left from a timed out one
+	private Pause pause;
+	private boolean ignoreNextStep;
 	private StepRequest stepRequest;
 	private final List<EventRequest> breakpointRequests = new ArrayList<EventRequest>();
 	private final List<ClassPrepareRequest> prepareRequests = new ArrayList<ClassPrepareRequest>();
@@ -310,7 +316,6 @@ public class Debugger {
 			holding = true;
 		}
 	}
-
 	public void endEvaluation() {
 		boolean refresh;
 		synchronized(lock) {
@@ -537,6 +542,8 @@ public class Debugger {
 			}
 			boolean stop = false;
 			boolean end = false;
+			// the set was resumed by a pause, so it must not be resumed again below
+			boolean resumed = false;
 			for(Event event : set) {
 				if(event instanceof ClassPrepareEvent) {
 					try {
@@ -550,15 +557,51 @@ public class Debugger {
 						pendingThread = ((BreakpointEvent)event).thread();
 					}
 				} else if(event instanceof StepEvent) {
-					stop = true;
 					synchronized(lock) {
-						pendingThread = ((StepEvent)event).thread();
-						clearStep();
+						if(pause != null) {
+							// the step that suspends the program for a REPL evaluation
+							Pause p = pause;
+							pause = null;
+							try {
+								p.request.disable();
+								vm.eventRequestManager().deleteEventRequest(p.request);
+							} catch(Exception e) {
+								// the program ended meanwhile
+							}
+							Object result;
+							try {
+								result = evaluatePaused(((StepEvent)event).thread(), p);
+							} catch(Exception e) {
+								result = new Invocation("Cannot evaluate: " + e, true);
+							}
+							try {
+								set.resume();
+							} catch(Exception e) {
+								// already gone
+							}
+							resumed = true;
+							p.result.complete(result);
+						} else if(ignoreNextStep) {
+							ignoreNextStep = false;
+							try {
+								set.resume();
+							} catch(Exception e) {
+								// already gone
+							}
+							resumed = true;
+						} else {
+							stop = true;
+							pendingThread = ((StepEvent)event).thread();
+							clearStep();
+						}
 					}
 				} else if(event instanceof VMDeathEvent || event instanceof VMDisconnectEvent) {
 					end = true;
 				}
 				// a VMStartEvent is just resumed below, like a class prepare
+			}
+			if(resumed) {
+				continue;
 			}
 			if(isClosed()) {
 				return;
@@ -835,6 +878,15 @@ public class Debugger {
 	Invocation invokeNow(ThreadReference thread, StackFrame frame, String className, byte[] bytes, List<Value> arguments) {
 		List<EventRequest> disabled = disableEvents();
 		try {
+			return invokeOn(thread, frame, className, bytes, arguments);
+		} finally {
+			enableEvents(disabled);
+		}
+	}
+
+	// The invocation itself; the caller has already turned the debugger's events off.
+	Invocation invokeOn(ThreadReference thread, StackFrame frame, String className, byte[] bytes, List<Value> arguments) {
+		try {
 			if(!supportsHiddenClasses()) {
 				return new Invocation("The REPL needs Java 15 or later; the program runs Java " + vm.version(), true);
 			}
@@ -863,8 +915,6 @@ public class Debugger {
 			return new Invocation("Exception: " + renderResult(thread, e.exception()), true);
 		} catch(Exception e) {
 			return new Invocation("Cannot evaluate: " + e, true);
-		} finally {
-			enableEvents(disabled);
 		}
 	}
 
@@ -929,6 +979,177 @@ public class Debugger {
 		return major == 0 || major >= 15;
 	}
 
+	// Runs code while the program runs: it is suspended by taking one step on a running thread, the code runs
+	// from that step's event, and the program goes on.
+	public Invocation invokeRunning(String className, byte[] bytes, List<Value> arguments) {
+		Object result = pauseFor(new Pause(className, bytes, arguments, 0));
+		return result instanceof Invocation ? (Invocation)result : new Invocation("The program did not stop for the snippet", true);
+	}
+
+	// A new Object[] in the program while it runs, made the same way (one step, then the array).
+	public ArrayReference newObjectArrayRunning(int length) {
+		Object result = pauseFor(new Pause(null, null, null, length));
+		return result instanceof ArrayReference ? (ArrayReference)result : null;
+	}
+
+	// What a one-step pause is for: run a snippet, or make an array.
+	static final class Pause {
+		final String className;
+		final byte[] bytes;
+		final List<Value> arguments;
+		final int arrayLength;
+		final CompletableFuture<Object> result = new CompletableFuture<Object>();
+		StepRequest request;
+
+		Pause(String className, byte[] bytes, List<Value> arguments, int arrayLength) {
+			this.className = className;
+			this.bytes = bytes;
+			this.arguments = arguments;
+			this.arrayLength = arrayLength;
+		}
+	}
+
+	// Suspends the running program for a moment: a one-shot step on a running thread, handled in the event loop.
+	Object pauseFor(Pause p) {
+		boolean wasHolding;
+		synchronized(lock) {
+			if(evaluating || vm == null || pending != null) {
+				return null;
+			}
+			ThreadReference thread = pickSteppableThread();
+			if(thread == null) {
+				return null;
+			}
+			try {
+				StepRequest request = vm.eventRequestManager().createStepRequest(thread, StepRequest.STEP_MIN, StepRequest.STEP_INTO);
+				request.addCountFilter(1);
+				request.setSuspendPolicy(EventRequest.SUSPEND_ALL);
+				request.enable();
+				p.request = request;
+			} catch(Exception e) {
+				return null;
+			}
+			wasHolding = holding;
+			holding = true;
+			evaluating = true;
+			pause = p;
+		}
+		try {
+			return p.result.get(10, TimeUnit.SECONDS);
+		} catch(TimeoutException e) {
+			synchronized(lock) {
+				if(pause == p) {
+					pause = null;
+					ignoreNextStep = true;
+					try {
+						p.request.disable();
+						vm.eventRequestManager().deleteEventRequest(p.request);
+					} catch(Exception ex) {
+						// the program ended meanwhile
+					}
+				}
+			}
+			return null;
+		} catch(Exception e) {
+			return null;
+		} finally {
+			synchronized(lock) {
+				if(pause == p) {
+					pause = null;
+				}
+				holding = wasHolding;
+			}
+			finishInvocation();
+		}
+	}
+
+	// A thread that is running (or at least not dead), to take the step on.
+	ThreadReference pickSteppableThread() {
+		try {
+			ThreadReference other = null;
+			for(ThreadReference thread : vm.allThreads()) {
+				if(thread.isSuspended()) {
+					continue;
+				}
+				int status = thread.status();
+				if(status == ThreadReference.THREAD_STATUS_RUNNING) {
+					if(thread.name().equals("main")) {
+						return thread;
+					}
+					if(other == null) {
+						other = thread;
+					}
+				} else if(other == null && status != ThreadReference.THREAD_STATUS_ZOMBIE) {
+					other = thread;
+				}
+			}
+			return other;
+		} catch(Exception e) {
+			return null;
+		}
+	}
+
+	// From the step event: runs what the pause asked for, with the debugger's events off.
+	Object evaluatePaused(ThreadReference thread, Pause p) {
+		List<EventRequest> disabled = disableEvents();
+		try {
+			if(p.arrayLength > 0) {
+				ClassType classType = jdkClass("java.lang.Class");
+				Method forName = method(classType, "forName", "(Ljava/lang/String;)Ljava/lang/Class;");
+				ClassObjectReference arrayClass = (ClassObjectReference)classType.invokeMethod(thread, forName,
+					Arrays.asList(vm.mirrorOf("[Ljava.lang.Object;")), ObjectReference.INVOKE_SINGLE_THREADED);
+				ArrayType type = (ArrayType)arrayClass.reflectedType();
+				return type.newInstance(p.arrayLength);
+			}
+			StackFrame frame = invocationFrame(thread);
+			if(frame == null) {
+				return new Invocation("No class of the program on the stack", true);
+			}
+			return invokeOn(thread, frame, p.className, p.bytes, p.arguments);
+		} catch(Exception e) {
+			return new Invocation("Cannot evaluate: " + e, true);
+		} finally {
+			enableEvents(disabled);
+		}
+	}
+
+	// A suspended thread of the program, the main one when possible.
+	ThreadReference pickInvocationThread() {
+		try {
+			ThreadReference any = null;
+			for(ThreadReference thread : vm.allThreads()) {
+				if(invocationFrame(thread) == null) {
+					continue;
+				}
+				if(thread.name().equals("main")) {
+					return thread;
+				}
+				if(any == null) {
+					any = thread;
+				}
+			}
+			return any;
+		} catch(Exception e) {
+			return null;
+		}
+	}
+
+	// The first frame of the thread whose class came from a class loader (not the JDK's own).
+	StackFrame invocationFrame(ThreadReference thread) {
+		try {
+			int count = Math.min(thread.frameCount(), 50);
+			for(int i = 0; i < count; i++) {
+				StackFrame frame = thread.frame(i);
+				if(frame.location().declaringType().classLoader() != null) {
+					return frame;
+				}
+			}
+		} catch(Exception e) {
+			// a thread that is not suspended or has gone
+		}
+		return null;
+	}
+
 	// A byte[] in the program, for the class bytes: the array class is asked for by name.
 	ArrayReference byteArray(ThreadReference thread, byte[] bytes) throws Exception {
 		ClassType classType = jdkClass("java.lang.Class");
@@ -979,13 +1200,17 @@ public class Debugger {
 
 	// A new Object[] in the program (a mirror of it), for the REPL's declared variables.
 	public ArrayReference newObjectArray(int length) {
+		if(!isStopped()) {
+			// while the program runs, it is made during a one-step pause
+			return newObjectArrayRunning(length);
+		}
 		ThreadReference thread;
 		synchronized(lock) {
-			if(evaluating || pending == null || pendingThread == null || vm == null) {
+			if(evaluating || pendingThread == null || vm == null) {
 				return null;
 			}
-			evaluating = true;
 			thread = pendingThread;
+			evaluating = true;
 		}
 		List<EventRequest> disabled = disableEvents();
 		try {

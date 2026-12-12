@@ -63,6 +63,8 @@ public class DebuggerTest {
 		+ "\tpublic static void main(String[] a) {\n"
 		+ "\t\tnew Inst().work();\n"
 		+ "\t\tnew Helper().go();\n"
+		+ "\t\tlong until = System.currentTimeMillis() + 5000;\n"
+		+ "\t\twhile(System.currentTimeMillis() < until) { }\n"
 		+ "\t}\n"
 		+ "}\n";
 	// the breakpoint line: text = text + x;
@@ -244,6 +246,14 @@ public class DebuggerTest {
 		}
 		assertTrue(names.toString(), names.contains("twice"));
 		assertTrue(names.toString(), names.contains("text"));
+
+		// while the program runs, snippets run outside any class but keep the REPL's variables and imports
+		debugger.resume();
+		Thread.sleep(200);
+		assertEquals(Arrays.asList("1"), repl.eval("int one = 1;").lines);
+		assertEquals(Arrays.asList("2"), repl.eval("one + 1").lines);
+		assertEquals(Arrays.asList(), repl.eval("import java.util.regex.Pattern;").lines);
+		assertEquals(Arrays.asList("true"), repl.eval("Pattern.compile(\"a+\").matcher(\"aa\").matches()").lines);
 	}
 
 	@Test

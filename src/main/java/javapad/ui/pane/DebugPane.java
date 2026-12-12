@@ -197,6 +197,11 @@ public class DebugPane {
 		setEnabled(true);
 	}
 
+	// A debug session starts, before the first stop.
+	public void started(Debugger debugger) {
+		repl.started(debugger);
+	}
+
 	public void running() {
 		setStatus("Running");
 		setEnabled(false);

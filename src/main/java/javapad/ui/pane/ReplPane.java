@@ -151,6 +151,13 @@ public class ReplPane {
 		stylePrompt();
 	}
 
+	// A debug session starts: the REPL can run snippets even before the first stop.
+	public void started(Debugger debugger) {
+		if(repl == null) {
+			repl = new Repl(debugger, classpath.get());
+		}
+	}
+
 	// A new stop: the REPL gets the imports and variables of the stopped frame, and keeps a draft of the prompt.
 	public void prepare(File file, String stoppedClass, String sourceText, Debugger debugger, int frameIndex) {
 		final int mine = ++generation;

@@ -47,7 +47,7 @@ public class ReplTest {
 		repl.reset(null, "p.A", source, Collections.<Debugger.Variable>emptyList(), 0);
 		Repl.Wrapper wrapper = repl.completionUnit("Pattern.co", 10);
 		assertTrue(wrapper.text.contains("import java.util.regex.Pattern;"));
-		assertTrue(wrapper.text.contains("static class JpReplCompletion"));
+		assertTrue(wrapper.text.contains("class JpReplCompletion"));
 		assertTrue(wrapper.text.contains("void run()"));
 		assertTrue(wrapper.text.startsWith("Pattern.co", wrapper.start));
 	}
