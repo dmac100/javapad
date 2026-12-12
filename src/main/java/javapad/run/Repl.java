@@ -67,11 +67,14 @@ public class Repl {
 		public final File file;
 		public final String text;
 		public final int start;
+		// the caret, in the generated text (the text may be rewritten around it, as "this" is)
+		public final int offset;
 
-		Wrapper(File file, String text, int start) {
+		Wrapper(File file, String text, int start, int offset) {
 			this.file = file;
 			this.text = text;
 			this.start = start;
+			this.offset = offset;
 		}
 	}
 
@@ -741,17 +744,20 @@ public class Repl {
 	public Wrapper completionUnit(String text, int cursor) {
 		int at = insertionPoint();
 		if(at < 0) {
-			return new Wrapper(file, text, 0);
+			return new Wrapper(file, text, 0, cursor);
 		}
+		int[] caret = {cursor};
+		String input = hasThis() ? rewriteThis(text, caret) : text;
 		StringBuilder nested = new StringBuilder("\n\tstatic class JpReplCompletion {\n");
 		nested.append("\t\tstatic void run(").append(completionParameters()).append(") {\n\t\t\t");
 		int start = at + nested.length();
-		nested.append(text);
+		nested.append(input);
 		nested.append("\n\t\t}\n\t}\n");
 		String base = sourceText.substring(0, at) + nested + sourceText.substring(at);
 		String modified = withSessionImports(base);
 		// the imports are inserted before the user's text
-		return new Wrapper(file, modified, start + (modified.length() - base.length()));
+		int shift = modified.length() - base.length();
+		return new Wrapper(file, modified, start + shift, start + shift + caret[0]);
 	}
 
 	boolean hasThis() {
@@ -765,11 +771,17 @@ public class Repl {
 
 	// "this" becomes the "__this" parameter of the generated method; only in code, not in strings or comments.
 	static String rewriteThis(String source) {
+		return rewriteThis(source, new int[] {0});
+	}
+
+	// The same, moving a caret index (each "this" before it becomes two characters longer).
+	static String rewriteThis(String source, int[] caret) {
 		if(source.indexOf("this") < 0) {
 			return source;
 		}
 		boolean[] code = CodeMask.flags(source);
 		StringBuilder sb = new StringBuilder(source);
+		int shift = 0;
 		for(int i = source.length() - 4; i >= 0; i--) {
 			if(!source.startsWith("this", i) || i >= code.length || !code[i]) {
 				continue;
@@ -778,8 +790,12 @@ public class Repl {
 			boolean after = i + 4 == source.length() || !Character.isJavaIdentifierPart(source.charAt(i + 4));
 			if(before && after) {
 				sb.replace(i, i + 4, "__this");
+				if(i < caret[0]) {
+					shift += 2;
+				}
 			}
 		}
+		caret[0] += shift;
 		return sb.toString();
 	}
 

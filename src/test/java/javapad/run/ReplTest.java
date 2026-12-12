@@ -31,6 +31,16 @@ public class ReplTest {
 	}
 
 	@Test
+	public void movesTheCaretWithRewrittenThis() {
+		int[] caret = {5};
+		assertEquals("__this.count + 1", Repl.rewriteThis("this.count + 1", caret));
+		assertEquals(7, caret[0]);
+		caret[0] = 0;
+		Repl.rewriteThis("this.count", caret);
+		assertEquals(0, caret[0]);
+	}
+
+	@Test
 	public void wrapsCompletionWithTheContext() {
 		Repl repl = new Repl(null, "");
 		String source = "package p;\n\nimport java.util.regex.Pattern;\n\nclass A {\n\tint total;\n}\n";

@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
@@ -14,6 +15,11 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import javax.tools.ToolProvider;
+import javapad.lang.CompletionEngine;
+import javapad.lang.JavaAnalyzer;
+import javapad.lang.Proposal;
+import javapad.lang.TypeIndex;
+import javapad.model.EclipseProject;
 import org.junit.After;
 import org.junit.Test;
 
@@ -67,6 +73,7 @@ public class DebuggerTest {
 	Process process;
 	Debugger debugger;
 	File out;
+	File projectDir;
 	final BlockingQueue<Debugger.State> stops = new LinkedBlockingQueue<Debugger.State>();
 	final CountDownLatch ended = new CountDownLatch(1);
 
@@ -89,6 +96,7 @@ public class DebuggerTest {
 	// Compiles the source as p.<name>, starts it under the debugger with a breakpoint at line, and waits for the stop.
 	File start(String source, String name, int line) throws Exception {
 		File dir = Files.createTempDirectory("debugger").toFile();
+		projectDir = dir;
 		out = new File(dir, "bin");
 		out.mkdirs();
 		final File file = new File(dir, "src/p/" + name + ".java");
@@ -223,6 +231,19 @@ public class DebuggerTest {
 		// an exception inside the inner class comes back as a message, and the session goes on
 		assertTrue(repl.eval("text / 0").lines.get(0).startsWith("Exception: java.lang.ArithmeticException"));
 		assertEquals(Arrays.asList("20"), repl.eval("text").lines);
+		// completion after "this." sees the instance's members, private ones too
+		Repl.Wrapper wrapper = repl.completionUnit("this.", 5);
+		assertTrue(wrapper.text.startsWith("__this.", wrapper.start));
+		assertEquals(wrapper.start + "__this.".length(), wrapper.offset);
+		EclipseProject project = EclipseProject.open(projectDir);
+		CompletionEngine engine = new CompletionEngine(new JavaAnalyzer(project), () -> TypeIndex.build(project.sourceFolders, project.libraries));
+		CompletionEngine.Completions completions = engine.propose(source, wrapper.text, wrapper.offset);
+		List<String> names = new ArrayList<String>();
+		for(Proposal p : completions.proposals) {
+			names.add(p.name);
+		}
+		assertTrue(names.toString(), names.contains("twice"));
+		assertTrue(names.toString(), names.contains("text"));
 	}
 
 	@Test

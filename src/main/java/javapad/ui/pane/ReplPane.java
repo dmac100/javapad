@@ -481,7 +481,7 @@ public class ReplPane {
 				if(repl != current || text.isDisposed() || !text.getText().equals(all) || caret != text.getCaretOffset()) {
 					return;
 				}
-				completer.complete(wrapper.file, wrapper.text, wrapper.start + cursor, completions -> {
+				completer.complete(wrapper.file, wrapper.text, wrapper.offset, completions -> {
 					if(text.isDisposed() || !text.getText().equals(all) || caret != text.getCaretOffset()) {
 						return;
 					}
