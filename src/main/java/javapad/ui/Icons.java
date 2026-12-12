@@ -24,6 +24,7 @@ public class Icons {
 	public static final int STEP_INTO = 11;
 	public static final int STEP_OVER = 12;
 	public static final int STEP_OUT = 13;
+	public static final int DROP_FRAME = 14;
 
 	static final int SIZE = 20;
 	static final RGB KEY = new RGB(255, 0, 255);
@@ -156,6 +157,12 @@ public class Icons {
 				gc.fillPolygon(new int[] {5, 9, 16, 9, 10, 3});
 				fill(d, gc, 220, 80, 60);
 				gc.fillOval(7, 15, 6, 3);
+				break;
+			case DROP_FRAME:
+				fill(d, gc, 80, 140, 230);
+				gc.fillRectangle(9, 2, 3, 8);
+				gc.fillPolygon(new int[] {5, 10, 16, 10, 10, 16});
+				gc.fillRectangle(2, 17, 17, 2);
 				break;
 			default:
 				fill(d, gc, 210, 50, 50);

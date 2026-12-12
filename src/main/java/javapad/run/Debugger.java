@@ -526,6 +526,31 @@ public class Debugger {
 		}
 	}
 
+	// Pops the frames above the given one, so it becomes the top: back to a caller with its state (the side
+	// effects of the popped frames stay). popFrames also pops the frame it is given, hence the one just above.
+	// Returns the new state, or null.
+	public State dropToFrame(int frameIndex) {
+		ThreadReference thread;
+		synchronized(lock) {
+			if(evaluating || holding || pending == null || pendingThread == null || vm == null || frameIndex <= 0 || frameIndex >= frames.size()) {
+				return null;
+			}
+			try {
+				if(!vm.canPopFrames()) {
+					listener.output("This JVM cannot drop frames\n", true);
+					return null;
+				}
+				thread = pendingThread;
+				thread.popFrames(thread.frame(frameIndex - 1));
+			} catch(Exception e) {
+				listener.output("Cannot drop to frame: " + e + "\n", true);
+				return null;
+			}
+			variablesByFrame.clear();
+		}
+		return snapshot(thread);
+	}
+
 	// ---- events ----
 
 	void eventLoop(VirtualMachine machine) {

@@ -34,6 +34,7 @@ public class DebugPane {
 	private final ToolItem into;
 	private final ToolItem over;
 	private final ToolItem out;
+	private final ToolItem drop;
 	private final ToolItem stop;
 	private final Label status;
 	private final Tree stack;
@@ -43,6 +44,7 @@ public class DebugPane {
 	private Runnable intoHandler;
 	private Runnable overHandler;
 	private Runnable outHandler;
+	private Runnable dropHandler;
 	private Runnable stopHandler;
 	private Consumer<Location> opener;
 	// the debugger of the session on show, null when nothing is stopped
@@ -71,6 +73,7 @@ public class DebugPane {
 		into = tool("Step Into (Shift+F5)", Icons.STEP_INTO, () -> fire(intoHandler));
 		over = tool("Step Over (F6)", Icons.STEP_OVER, () -> fire(overHandler));
 		out = tool("Step Out (F7)", Icons.STEP_OUT, () -> fire(outHandler));
+		drop = tool("Drop to Frame", Icons.DROP_FRAME, () -> fire(dropHandler));
 		stop = tool("Stop", Icons.STOP, () -> fire(stopHandler));
 		status = new Label(composite, SWT.NONE);
 		status.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
@@ -143,12 +146,18 @@ public class DebugPane {
 		repl.evaluate(source, done);
 	}
 
-	public void setActions(Runnable resume, Runnable into, Runnable over, Runnable out, Runnable stop) {
+	public void setActions(Runnable resume, Runnable into, Runnable over, Runnable out, Runnable drop, Runnable stop) {
 		resumeHandler = resume;
 		intoHandler = into;
 		overHandler = over;
 		outHandler = out;
+		dropHandler = drop;
 		stopHandler = stop;
+	}
+
+	// The frame whose variables are shown, 0 being the innermost.
+	public int selectedFrame() {
+		return selectedFrame;
 	}
 
 	public void restyle(Theme theme) {
@@ -220,16 +229,22 @@ public class DebugPane {
 		setEnabled(false);
 	}
 
+	// set while the program is stopped, so the buttons of the selected frame can be enabled
+	private boolean stoppedState;
+
 	void setStatus(String text) {
 		statusBase = text;
 		status.setText(text);
 	}
 
 	void setEnabled(boolean stopped) {
+		stoppedState = stopped;
 		resume.setEnabled(stopped);
 		into.setEnabled(stopped);
 		over.setEnabled(stopped);
 		out.setEnabled(stopped);
+		// there must be a caller to drop to
+		drop.setEnabled(stopped && frames != null && frames.size() > 1);
 	}
 
 	// Selecting a frame shows its variables and opens its file.
@@ -251,6 +266,9 @@ public class DebugPane {
 	// The parameters and locals of a frame, with "this" on its own and the fields of objects below them.
 	void showVariables(int index) {
 		selectedFrame = index;
+		if(drop != null && !drop.isDisposed()) {
+			drop.setEnabled(stoppedState && frames != null && frames.size() > 1);
+		}
 		variables.setRedraw(false);
 		rebuilding = true;
 		try {

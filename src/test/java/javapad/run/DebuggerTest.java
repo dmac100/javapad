@@ -72,11 +72,29 @@ public class DebuggerTest {
 	// the breakpoint line: inner = inner + y; (in the private nested class)
 	static final int HELPER_LINE = 8;
 
+	static final String DROP = "package p;\n"
+		+ "public class Drop {\n"
+		+ "\tstatic int inner(int x) {\n"
+		+ "\t\tint y = x + 1;\n"
+		+ "\t\treturn y;\n"
+		+ "\t}\n"
+		+ "\tstatic int middle(int x) {\n"
+		+ "\t\treturn inner(x) + 1;\n"
+		+ "\t}\n"
+		+ "\tpublic static void main(String[] a) {\n"
+		+ "\t\tint r = middle(3);\n"
+		+ "\t\tSystem.out.println(r);\n"
+		+ "\t}\n"
+		+ "}\n";
+	// the breakpoint line: int y = x + 1;
+	static final int DROP_LINE = 4;
+
 	Process process;
 	Debugger debugger;
 	File out;
 	File projectDir;
 	final BlockingQueue<Debugger.State> stops = new LinkedBlockingQueue<Debugger.State>();
+	final java.util.List<String> messages = java.util.Collections.synchronizedList(new ArrayList<String>());
 	final CountDownLatch ended = new CountDownLatch(1);
 
 	@After
@@ -117,6 +135,7 @@ public class DebuggerTest {
 			}
 		}, new Debugger.Listener() {
 			public void output(String text, boolean error) {
+				messages.add(text);
 			}
 
 			public void stopped(Debugger.State state) {
@@ -143,6 +162,21 @@ public class DebuggerTest {
 			}
 		}
 		return null;
+	}
+
+	@Test
+	public void dropsToACallerFrame() throws Exception {
+		start(DROP, "Drop", DROP_LINE);
+		Debugger.State first = next();
+		assertEquals("inner", first.frames.get(0).method);
+		assertEquals("middle", first.frames.get(1).method);
+		assertEquals("main", first.frames.get(2).method);
+		// the top frame itself cannot be dropped to
+		assertEquals(null, debugger.dropToFrame(0));
+		Debugger.State dropped = debugger.dropToFrame(1);
+		assertNotNull(messages.toString(), dropped);
+		assertEquals("middle", dropped.frames.get(0).method);
+		assertEquals(2, dropped.frames.size());
 	}
 
 	@Test

@@ -462,6 +462,18 @@ public class RunController {
 		}
 	}
 
+	// Goes back to a caller frame selected in the Debug tab, or to the immediate caller of the top frame.
+	public void dropToFrame() {
+		if(debugger == null) {
+			return;
+		}
+		int index = debugPane.selectedFrame() > 0 ? debugPane.selectedFrame() : 1;
+		Debugger.State state = debugger.dropToFrame(index);
+		if(state != null) {
+			showStopped(state);
+		}
+	}
+
 	// bumped on every breakpoint change, so only the last of a burst of edits reinstalls them
 	private int breakpointRefresh;
 

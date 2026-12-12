@@ -219,7 +219,7 @@ public class MainWindow {
 		debugPane.setOpener(l -> openLine(l));
 		debugPane.setClasspath(() -> project == null ? "" : project.classpathString());
 		debugPane.setCompleter((file, text, offset, done) -> assist.complete(file, text, offset, done));
-		debugPane.setActions(() -> run.resumeDebug(), () -> run.stepInto(), () -> run.stepOver(), () -> run.stepOut(), () -> run.stop());
+		debugPane.setActions(() -> run.resumeDebug(), () -> run.stepInto(), () -> run.stepOver(), () -> run.stepOut(), () -> run.dropToFrame(), () -> run.stop());
 		importActions = new ImportActions(shell, assist, () -> project);
 		refactorActions = new RefactorActions(shell, assist);
 		menus.addToolItems(toolbar);

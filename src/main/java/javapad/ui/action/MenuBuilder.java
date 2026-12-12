@@ -234,6 +234,7 @@ public class MenuBuilder {
 		menuItem(runMenu, "Step Into", SWT.SHIFT | SWT.F5, () -> w.run.stepInto());
 		menuItem(runMenu, "Step Over", SWT.F6, () -> w.run.stepOver());
 		menuItem(runMenu, "Step Out", SWT.F7, () -> w.run.stepOut());
+		menuItem(runMenu, "Drop to Frame", 0, () -> w.run.dropToFrame());
 		new MenuItem(runMenu, SWT.SEPARATOR);
 		MenuItem hotSwapItem = new MenuItem(runMenu, SWT.CHECK);
 		hotSwapItem.setText("Hot Swap on Save");
