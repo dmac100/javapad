@@ -493,10 +493,10 @@ public class CodeEditor {
 		gc.setFont(theme.font);
 		int charWidth = gc.getFontMetrics().getAverageCharWidth();
 		gc.dispose();
-		text.setLeftMargin(markSize() * 2 + 6);
+		text.setLeftMargin(markSize() + 6);
 		bulletDigits = Math.max(3, String.valueOf(text.getLineCount()).length());
-		// a whole number of tab stops, as tabs are measured from the start of the line number column
-		int bulletWidth = (bulletDigits + 1 + TAB_WIDTH - 1) / TAB_WIDTH * TAB_WIDTH;
+		// the number and a space; the width is part of the line's own layout, so tabs in the text still align
+		int bulletWidth = bulletDigits + 1;
 		StyleRange normal = new StyleRange();
 		normal.foreground = theme.gutter;
 		normal.metrics = new GlyphMetrics(0, 0, bulletWidth * charWidth);
@@ -619,7 +619,8 @@ public class CodeEditor {
 		return false;
 	}
 
-	// The breakpoint dots, in their own column beside the problem marks.
+	// The breakpoint dots, over the problem marks of their line (an error still shows as a squiggle and in the
+	// Problems tab).
 	void paintBreakpoints(GC gc) {
 		if(breakpoints == null) {
 			return;
@@ -634,7 +635,7 @@ public class CodeEditor {
 				continue;
 			}
 			int y = text.getLinePixel(line) + (text.getLineHeight(text.getOffsetAtLine(line)) - size) / 2;
-			gc.fillOval(markSize() + 4, y, size, size);
+			gc.fillOval(3, y, size, size);
 		}
 	}
 
@@ -649,9 +650,9 @@ public class CodeEditor {
 		if(y + height < 0 || y > text.getClientArea().height) {
 			return;
 		}
-		int size = Math.max(6, markSize() - 2);
+		int size = Math.max(5, markSize() - 4);
 		gc.setBackground(theme.debugArrow);
-		gc.fillPolygon(new int[] {markSize() + 4, y + (height - size) / 2, markSize() + 4 + size, y + height / 2, markSize() + 4, y + (height + size) / 2});
+		gc.fillPolygon(new int[] {1, y + (height - size) / 2, 1 + size, y + height / 2, 1, y + (height + size) / 2});
 	}
 
 	void updateBracket() {
