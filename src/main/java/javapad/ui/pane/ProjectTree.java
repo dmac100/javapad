@@ -411,12 +411,45 @@ public class ProjectTree {
 	}
 
 	// Double-click or Enter on a folder opens it if it is closed and closes it if it is open.
+	// Opening a folder opens its only subfolder too when it has exactly one, and that one's, down the chain while each has exactly one.
 	void toggle(TreeItem item) {
-		boolean expand = !item.getExpanded();
-		if(expand && !loaded(item)) {
-			fill(item);
+		if(item.getExpanded()) {
+			item.setExpanded(false);
+			return;
 		}
-		item.setExpanded(expand);
+		TreeItem current = item;
+		Set<Path> seen = new HashSet<Path>();
+		while(current != null) {
+			if(current.getData() instanceof File && !seen.add(real((File)current.getData()))) {
+				break;
+			}
+			if(!current.getExpanded()) {
+				if(!loaded(current)) {
+					fill(current);
+				}
+				current.setExpanded(true);
+			}
+			current = onlySubfolder(current);
+		}
+	}
+
+	// The only subfolder of a folder, or null when it does not have exactly one (files beside it do not matter).
+	TreeItem onlySubfolder(TreeItem item) {
+		TreeItem only = null;
+		for(TreeItem child : item.getItems()) {
+			if(!(child.getData() instanceof File)) {
+				continue;
+			}
+			File f = (File)child.getData();
+			if(f.getPath().equals(".") || !f.isDirectory()) {
+				continue;
+			}
+			if(only != null) {
+				return null;
+			}
+			only = child;
+		}
+		return only;
 	}
 
 	static boolean loaded(TreeItem item) {
