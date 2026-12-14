@@ -1,12 +1,14 @@
 package javapad.ui.action;
 
-import javapad.ui.MainWindow;
+import javapad.plugin.Ide;
 import javapad.ui.dialog.CommandDialog;
 import javapad.ui.dialog.QuickOutlineDialog;
 import javapad.ui.editor.EditorTab;
 import javapad.ui.editor.Location;
 
 import java.io.File;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import javapad.lang.Outline;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
@@ -24,31 +26,66 @@ public class Automation {
 	static final String LINE = "javapad.line";
 	static final String SELECT = "javapad.select";
 	static final String ACTION = "javapad.action";
-	static final String SHOT = "javapad.shot";
-	static final String WAIT = "javapad.wait";
+	public static final String SHOT = "javapad.shot";
+	public static final String WAIT = "javapad.wait";
 	static final String TREE = "javapad.tree";
 	static final String TAB = "javapad.tab";
 	static final String EARLY = "javapad.early";
 	static final String COMMAND_TEXT = "javapad.commandtext";
 	static final String COMMAND_RUN = "javapad.commandrun";
 	// text of the open file to select before an action; a "|" in it puts the cursor there instead
-	static final String PICK = "javapad.pick";
+	public static final String PICK = "javapad.pick";
 	// with action=debug: the line of the open file to set a breakpoint at before debugging
-	static final String BREAKPOINT = "javapad.breakpoint";
+	public static final String BREAKPOINT = "javapad.breakpoint";
 	// with action=debug: rests the mouse on this word (on the javapad.hover line, if given) and prints its tooltip
-	static final String DEBUG_WORD = "javapad.debugword";
+	public static final String DEBUG_WORD = "javapad.debugword";
 	// with action=debug: evaluates this in the Debug tab's REPL and prints what it showed
-	static final String REPL = "javapad.repl";
+	public static final String REPL = "javapad.repl";
 	// with action=blame: the line whose blame block the mouse rests on, and the popup link to follow then
-	static final String HOVER = "javapad.hover";
-	static final String LINK = "javapad.link";
+	public static final String HOVER = "javapad.hover";
+	public static final String LINK = "javapad.link";
 
-	private final MainWindow window;
+	private final Ide window;
 	private final Display display;
 
-	public Automation(MainWindow window) {
+	// A headless action a feature registers for itself (debug, profile, blame, ...);
+	// the core actions below stay here.
+	public interface Action {
+		void run(Automation automation, Runnable finish);
+	}
+
+	private final Map<String, Action> actions = new LinkedHashMap<String, Action>();
+
+	public Automation(Ide window) {
 		this.window = window;
 		this.display = window.display();
+		registerAction("disableplugin", (automation, finish) -> {
+			String id = automation.property("javapad.plugin", null);
+			if(id != null) {
+				window.plugins().setEnabled(id, false);
+			}
+			finish.run();
+		});
+		registerAction("enableplugin", (automation, finish) -> {
+			String id = automation.property("javapad.plugin", null);
+			if(id != null) {
+				window.plugins().setEnabled(id, true);
+			}
+			finish.run();
+		});
+	}
+
+	public AutoCloseable registerAction(String name, Action action) {
+		actions.put(name, action);
+		return () -> actions.remove(name, action);
+	}
+
+	public String property(String key, String fallback) {
+		return System.getProperty(key, fallback);
+	}
+
+	public int intProperty(String key, int fallback) {
+		return Integer.getInteger(key, fallback);
 	}
 
 	public void run() {
@@ -75,11 +112,16 @@ public class Automation {
 		}
 		window.showBottomTab(System.getProperty(TAB, ""));
 		earlyShots(shot);
-		RunController run = window.runner();
+		Action registered = actions.get(action);
+		if(registered != null) {
+			registered.run(this, finish);
+			return;
+		}
+		LaunchService run = window.launch();
 		if(action.equals("build")) {
 			run.build(finish);
 		} else if(action.equals("cursors")) {
-			EditorTab tab = window.editors.active();
+			EditorTab tab = window.editors().active();
 			if(tab != null) {
 				StyledText text = tab.editor.getControl();
 				int first = text.getLineAtOffset(text.getCaretOffset());
@@ -96,15 +138,12 @@ public class Automation {
 			command(shot);
 			finish.run();
 		} else if(action.equals("declaration") || action.equals("implementation") || action.equals("local") || action.equals("staticimport")
-			|| action.equals("format") || action.equals("organize") || action.equals("compare")) {
+			|| action.equals("format") || action.equals("organize")) {
 			// once the project has been analyzed
 			display.timerExec(4000, () -> {
 				editorAction(action);
 				finish.run();
 			});
-		} else if(action.equals("blame")) {
-			// once the repository has been found
-			display.timerExec(2000, () -> blame(finish));
 		} else if(action.equals("crash")) {
 			display.timerExec(1000, () -> {
 				// the dialog runs its own event loop, so the shot is arranged first
@@ -120,9 +159,9 @@ public class Automation {
 		} else if(action.equals("consolefind")) {
 			// Ctrl+F in the console: the find dialog searches the console text, not the editor
 			window.showBottomTab("console");
-			window.console.append("console search target\n", false);
-			StyledText text = window.console.getTextControl();
-			int at = window.console.getText().indexOf("search target");
+			window.console().append("console search target\n", false);
+			StyledText text = window.console().getTextControl();
+			int at = window.console().getText().indexOf("search target");
 			text.setSelection(at, at + "search target".length());
 			text.setFocus();
 			window.find();
@@ -130,116 +169,35 @@ public class Automation {
 		} else if(action.equals("run")) {
 			run.setIdleHook(finish);
 			run.runActive();
-		} else if(action.equals("profile")) {
-			run.setIdleHook(finish);
-			run.profileActive();
-		} else if(action.equals("debug")) {
-			EditorTab tab = window.editors.active();
-			int line = Integer.getInteger(BREAKPOINT, 0);
-			if(tab != null && line > 0) {
-				run.toggleBreakpoint(tab.file, line);
-				tab.editor.redrawBreakpoints();
-			}
-			run.debugActive();
-			String word = System.getProperty(DEBUG_WORD, "");
-			if(!word.isEmpty()) {
-				int wait = Integer.getInteger(WAIT, 1200);
-				display.timerExec(Math.max(2000, wait / 2), () -> hoverWord(word));
-			}
-			String replCode = System.getProperty(REPL, "");
-			if(!replCode.isEmpty()) {
-				int wait = Integer.getInteger(WAIT, 1200);
-				display.timerExec(Math.max(2500, wait / 2), () -> runRepl(run, replCode.split("\n---\n"), 0));
-			}
-			if(shot != null) {
-				int wait = Integer.getInteger(WAIT, 1200);
-				display.timerExec(wait, () -> {
-					window.screenshot(shot);
-					run.stop();
-					window.getShell().dispose();
-				});
-			}
-		} else if(action.equals("test")) {
-			run.setIdleHook(finish);
-			run.runTests();
-		} else if(action.equals("fix")) {
-			run.setIdleHook(finish);
-			if(!run.fixTests()) {
-				// fixTests returned before starting, so nothing else will fire the idle hook
-				run.setIdleHook(null);
-				finish.run();
-			}
-		} else if(action.equals("testcursor")) {
-			run.setIdleHook(finish);
-			run.runTestAtCursor();
-		} else if(action.equals("rerunfailed")) {
-			// run everything, then re-run only what failed
-			run.setIdleHook(() -> {
-				run.setIdleHook(finish);
-				run.runSpecs(window.junit().failedSpecs());
-			});
-			run.runTests();
 		} else if(shot != null) {
 			finish.run();
 		}
 	}
 
 	void editorAction(String action) {
-		EditorTab tab = window.editors.active();
+		EditorTab tab = window.editors().active();
 		if(tab == null) {
 			return;
 		}
 		pick(tab, System.getProperty(PICK, ""));
 		int offset = tab.editor.getControl().getCaretOffset();
 		if(action.equals("declaration")) {
-			window.navigation.openDeclaration(tab, offset);
+			window.navigation().openDeclaration(tab, offset);
 		} else if(action.equals("implementation")) {
-			window.navigation.openImplementation(tab, offset);
+			window.navigation().openImplementation(tab, offset);
 		} else if(action.equals("local")) {
-			window.refactorActions.assignToLocal(tab);
+			window.refactorActions().assignToLocal(tab);
 		} else if(action.equals("staticimport")) {
-			window.refactorActions.addStaticImport(tab);
+			window.refactorActions().addStaticImport(tab);
 		} else if(action.equals("format")) {
 			window.format(tab);
 		} else if(action.equals("organize")) {
-			window.importActions.organize(tab);
-		} else {
-			window.git.compareWithHead(tab.file);
+			window.importActions().organize(tab);
 		}
-	}
-
-	// Shows the blame view of the open file, and with javapad.hover the popup of a line, as for a real mouse.
-	void blame(Runnable finish) {
-		EditorTab tab = window.editors.active();
-		if(tab == null) {
-			finish.run();
-			return;
-		}
-		window.git.toggleBlame(tab);
-		int line = Integer.getInteger(HOVER, 0);
-		if(line <= 0) {
-			finish.run();
-			return;
-		}
-		display.timerExec(1500, () -> {
-			window.getShell().forceActive();
-			StyledText text = tab.editor.getControl();
-			Event move = new Event();
-			move.x = text.getLeftMargin() + 8;
-			move.y = text.getLinePixel(line - 1) + text.getLineHeight() / 2;
-			text.notifyListeners(SWT.MouseMove, move);
-			display.timerExec(1500, () -> {
-				String link = System.getProperty(LINK, "");
-				if(!link.isEmpty() && !follow(window.getShell().getShells(), link)) {
-					System.err.println("No link " + link + " in a popup");
-				}
-				finish.run();
-			});
-		});
 	}
 
 	// selects the link with the text, wherever it is in the controls
-	static boolean follow(Control[] controls, String name) {
+	public static boolean follow(Control[] controls, String name) {
 		for(Control c : controls) {
 			if(c instanceof Link && ((Link)c).getText().contains(">" + name + "<")) {
 				c.notifyListeners(SWT.Selection, new Event());
@@ -252,7 +210,7 @@ public class Automation {
 		return false;
 	}
 
-	void pick(EditorTab tab, String pick) {
+	public void pick(EditorTab tab, String pick) {
 		int bar = pick.indexOf('|');
 		String wanted = pick.replace("|", "");
 		int at = wanted.isEmpty() ? -1 : tab.editor.getContent().indexOf(wanted);
@@ -274,7 +232,7 @@ public class Automation {
 			display.timerExec(wait, () -> {
 				if(shot != null) {
 					window.screenshot(shot);
-					window.getShell().dispose();
+					window.shell().dispose();
 				}
 			});
 		};
@@ -315,11 +273,11 @@ public class Automation {
 
 	// Ctrl+O: shows the go-to-method popup, filtered by javapad.commandtext, and opens the choice with javapad.commandrun
 	void method(String shot) {
-		EditorTab tab = window.editors.active();
+		EditorTab tab = window.editors().active();
 		if(tab == null) {
 			return;
 		}
-		QuickOutlineDialog dialog = window.navigation.methodDialog(tab);
+		QuickOutlineDialog dialog = window.navigation().methodDialog(tab);
 		String text = System.getProperty(COMMAND_TEXT, "");
 		boolean choose = Boolean.getBoolean(COMMAND_RUN);
 		Outline.Node chosen = dialog.open(() -> {
@@ -342,8 +300,8 @@ public class Automation {
 
 	// Rests the mouse on a word of the active file (on the javapad.hover line when given) and prints the tooltip it
 	// gets, so a headless run can check the debugger's variable values.
-	void hoverWord(String word) {
-		EditorTab tab = window.editors.active();
+	public void hoverWord(String word) {
+		EditorTab tab = window.editors().active();
 		if(tab == null) {
 			return;
 		}
@@ -363,18 +321,6 @@ public class Automation {
 		move.y = where.y + text.getLineHeight() / 2;
 		text.notifyListeners(SWT.MouseMove, move);
 		System.err.println("debug hover " + word + ": " + text.getToolTipText());
-	}
-
-	// Runs REPL snippets one after the other, printing what each showed (javapad.repl, separated by --- lines).
-	void runRepl(RunController run, String[] codes, int at) {
-		if(at >= codes.length) {
-			return;
-		}
-		String code = codes[at].trim();
-		run.evaluateInRepl(code, lines -> {
-			System.err.println("repl " + code + ": " + lines);
-			runRepl(run, codes, at + 1);
-		});
 	}
 
 	void press(int keyCode) {

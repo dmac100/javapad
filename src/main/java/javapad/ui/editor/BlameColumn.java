@@ -4,7 +4,7 @@ import javapad.ui.Theme;
 
 import java.util.HashMap;
 import java.util.Map;
-import javapad.git.Blame;
+import javapad.feature.git.engine.Blame;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;

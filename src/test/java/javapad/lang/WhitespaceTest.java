@@ -5,7 +5,7 @@ import static org.junit.Assert.assertEquals;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Random;
-import javapad.git.LineDiff;
+import javapad.feature.git.engine.LineDiff;
 import org.junit.Test;
 
 // Formatting and organizing imports on files with unusual line breaks and blanks.

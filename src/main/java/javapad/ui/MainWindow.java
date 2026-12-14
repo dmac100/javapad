@@ -1,14 +1,29 @@
 package javapad.ui;
 
+import javapad.plugin.Commands;
+import javapad.plugin.DynamicMenu;
+import javapad.plugin.EditorMenuItem;
+import javapad.plugin.Ide;
+import javapad.plugin.PluginManager;
+import javapad.plugin.TreeMenuItem;
+import javapad.plugin.ViewEntry;
+import javapad.plugin.ViewHandle;
+import javapad.feature.callhierarchy.CallHierarchyPlugin;
+import javapad.feature.chat.ChatPlugin;
+import javapad.feature.debugger.DebuggerPlugin;
+import javapad.feature.git.GitPlugin;
+import javapad.feature.junit.JUnitPlugin;
+import javapad.feature.profiler.ProfilerPlugin;
+import javapad.feature.search.SearchPlugin;
+import javapad.feature.terminal.TerminalPlugin;
 import javapad.ui.action.Automation;
+import javapad.ui.action.LaunchService;
 import javapad.ui.action.FileActions;
 import javapad.ui.action.ImportActions;
 import javapad.ui.action.MenuBuilder;
 import javapad.ui.action.NavigationActions;
 import javapad.ui.action.RefactorActions;
-import javapad.ui.action.RunController;
-import javapad.ui.chat.ChatPane;
-import javapad.ui.chat.Prompt;
+import javapad.ui.dialog.Prompt;
 import javapad.ui.dialog.CommandDialog;
 import javapad.ui.dialog.CommandList;
 import javapad.ui.dialog.ConfirmDialog;
@@ -19,36 +34,25 @@ import javapad.ui.editor.EditorMenu;
 import javapad.ui.editor.EditorTab;
 import javapad.ui.editor.EditorTabs;
 import javapad.ui.editor.Location;
-import javapad.ui.git.GitActions;
-import javapad.ui.git.HistoryPane;
 import javapad.ui.pane.BottomTabs;
-import javapad.ui.pane.CallHierarchyPane;
-import javapad.ui.pane.DebugPane;
-import javapad.ui.pane.JUnitPane;
 import javapad.ui.pane.OutlinePane;
 import javapad.ui.pane.ProblemsPane;
-import javapad.ui.pane.ProfilePane;
 import javapad.ui.pane.ProjectTree;
-import javapad.ui.pane.SearchPane;
 import javapad.ui.pane.SideTabs;
-import javapad.ui.terminal.ConsolePane;
-import javapad.ui.terminal.TerminalPane;
+import javapad.ui.pane.ConsolePane;
 
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
-import javapad.lang.FileSearch;
 import javapad.lang.LibrarySource;
-import javapad.git.GitStatus;
+import javapad.feature.git.engine.GitStatus;
 import javapad.model.EclipseProject;
 import javapad.model.GitIgnore;
 import javapad.model.Problem;
@@ -71,9 +75,11 @@ import org.eclipse.swt.widgets.FontDialog;
 import org.eclipse.swt.widgets.DirectoryDialog;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.ToolBar;
 
-public class MainWindow {
+public class MainWindow implements Ide {
 	public final Display display;
 	public final Shell shell;
 	public final Theme theme;
@@ -87,34 +93,17 @@ public class MainWindow {
 	public final EditorTabs editors;
 	public final ConsolePane console;
 	final ProblemsPane problemsPane;
+	final OutlinePane outlinePane;
 	final CTabFolder bottom;
 	public final BottomTabs bottomTabs;
 	public final BottomTabs.Tab consoleTab;
 	public final BottomTabs.Tab problemsTab;
-	public final SideTabs.Tab junitTab;
-	public final BottomTabs.Tab callTab;
-	final BottomTabs.Tab historyTab;
-	public final BottomTabs.Tab searchTab;
-	public final BottomTabs.Tab profileTab;
-	final ProfilePane profilePane;
-	final BottomTabs.Tab terminalTab;
-	final BottomTabs.Tab chatTab;
-	public final BottomTabs.Tab debugTab;
-	public final ChatPane chat;
-	private final TerminalPane terminal;
-	final SearchPane searchPane;
-	public final HistoryPane history;
-	public final GitActions git;
-	private final CallHierarchyPane callPane;
-	final OutlinePane outlinePane;
-	final JUnitPane junitPane;
-	final DebugPane debugPane;
 	private final SashForm horizontal;
 	private final SashForm vertical;
 	private final ToolBar toolbar;
 	private EclipseProject project;
 	private LaunchSettings settings;
-	public RunController run;
+	private LaunchService launch;
 	public FileActions files;
 	final CodeAssist assist;
 	public ImportActions importActions;
@@ -122,15 +111,33 @@ public class MainWindow {
 	public NavigationActions navigation;
 	private FindDialog findDialog;
 	private FindDialog consoleFindDialog;
-	private final MenuBuilder menus = new MenuBuilder(this);
+	private MenuBuilder menus;
+	private PluginManager plugins;
+	private GitPlugin gitPlugin;
+	private Automation automation;
+	private final Commands commandsReg = new Commands();
+	private final List<ViewEntry> viewEntries = new ArrayList<ViewEntry>();
+	private final List<Consumer<ViewEntry>> viewAddedListeners = new ArrayList<Consumer<ViewEntry>>();
+	private final List<Consumer<ViewEntry>> viewRemovedListeners = new ArrayList<Consumer<ViewEntry>>();
+	private final List<EditorMenuItem> editorMenuItemsList = new ArrayList<EditorMenuItem>();
+	private final List<Runnable> editorMenuListeners = new ArrayList<Runnable>();
+	private final List<TreeMenuItem> treeMenuItemsList = new ArrayList<TreeMenuItem>();
+	private final Map<TreeMenuItem, AutoCloseable> treePalette = new LinkedHashMap<TreeMenuItem, AutoCloseable>();
+	private final List<Runnable> treeMenuListeners = new ArrayList<Runnable>();
+	private final Map<String, List<DynamicMenu>> menuContributions = new LinkedHashMap<String, List<DynamicMenu>>();
+	private final List<DynamicMenu> treeMenuContributionsList = new ArrayList<DynamicMenu>();
+	private final List<Consumer<String>> menuAddedListeners = new ArrayList<Consumer<String>>();
+	private final List<Consumer<String>> menuRemovedListeners = new ArrayList<Consumer<String>>();
+	private final List<Consumer<EclipseProject>> projectLoadedListeners = new ArrayList<Consumer<EclipseProject>>();
+	private final List<Runnable> projectRefreshedListeners = new ArrayList<Runnable>();
+	private final List<Runnable> fileSavedListeners = new ArrayList<Runnable>();
+	private final List<Runnable> activateListeners = new ArrayList<Runnable>();
+	private final List<Runnable> disposeListeners = new ArrayList<Runnable>();
+	private final List<Runnable> restyleListeners = new ArrayList<Runnable>();
+	private final List<Consumer<EditorTab>> tabListeners = new ArrayList<Consumer<EditorTab>>();
+	private final List<Consumer<String>> bottomSelectionListeners = new ArrayList<Consumer<String>>();
 	private CommandList lastCommands = new CommandList();
 	private CommandList lastFiles = new CommandList();
-	private String lastSearch = "";
-	private boolean searchCase;
-	private boolean searchRegex;
-	private int searchGeneration;
-	private Runnable stopSearch = () -> {
-	};
 	static final Set<String> BINARY = new HashSet<String>(Arrays.asList(
 		"class", "jar", "zip", "gz", "png", "jpg", "jpeg", "gif", "bmp", "ico", "so", "dll", "exe", "pdf", "wav", "mp3",
 		"ogg", "iso", "grp", "wad", "dylib", "o", "a", "tar", "7z"));
@@ -172,47 +179,20 @@ public class MainWindow {
 		console = new ConsolePane(bottom, theme);
 		problemsPane = new ProblemsPane(bottom);
 		bottomTabs = new BottomTabs(bottom, shell);
-		problemsTab = bottomTabs.add("problems", "Problems", problemsPane.getControl(), true);
-		consoleTab = bottomTabs.add("console", "Console", console.getControl(), true);
-		junitPane = new JUnitPane(left, theme);
-		junitTab = sideTabs.add("JUnit", junitPane.getControl());
-		callPane = new CallHierarchyPane(bottom, theme);
-		callTab = bottomTabs.add("call", "Call Hierarchy", callPane.getControl(), false);
-		profilePane = new ProfilePane(bottom, theme);
-		profileTab = bottomTabs.add("profile", "Profile", profilePane.getControl(), false);
-		searchPane = new SearchPane(bottom, theme);
-		searchTab = bottomTabs.add("search", "Search", searchPane.getControl(), false);
-		searchPane.setOpener((f, line, column, length) -> openMatch(f, line, column, length));
-		searchPane.setOnStop(() -> stopSearch.run());
-		debugPane = new DebugPane(bottom, theme);
-		debugTab = bottomTabs.add("debug", "Debug", debugPane.getControl(), false);
-		git = new GitActions(this);
-		history = new HistoryPane(bottom, theme, this);
-		terminal = new TerminalPane(bottom, theme);
-		terminal.setFocusListener(focus -> menus.setAccelerators(!focus));
-		terminalTab = bottomTabs.add("terminal", "Terminal", terminal.getControl(), true);
-		historyTab = bottomTabs.add("history", "History", history.getControl(), true);
-		chat = new ChatPane(bottom, theme);
-		chatTab = bottomTabs.add("chat", "AI Chat", chat.getControl(), true);
-		chat.setWaitingHook(waiting -> bottomTabs.setText(chatTab, waiting ? "AI Chat (waiting)" : "AI Chat"));
+		problemsTab = registerBottomView("problems", "Problems", problemsPane.getControl(), true, 40, null).bottomTab();
+		consoleTab = registerBottomView("console", "Console", console.getControl(), true, 50, null).bottomTab();
 		left.addListener(SWT.Selection, e -> {
 			if(sideTabs.selected() == outlineTab) {
 				outlinePane.refresh();
 			}
 		});
 		bottom.addListener(SWT.Selection, e -> {
-			if(bottomTabs.selected() == terminalTab) {
-				terminal.ensureStarted();
+			BottomTabs.Tab selected = bottomTabs.selected();
+			if(selected != null) {
+				for(Consumer<String> listener : bottomSelectionListeners) {
+					listener.accept(selected.name);
+				}
 			}
-			if(bottomTabs.selected() == historyTab) {
-				history.refresh();
-			}
-		});
-		callPane.setModelSupplier(() -> assist.model());
-		callPane.setOpener(l -> openLine(l));
-		navigation.setHierarchy(t -> {
-			callPane.show(t.key, t.description, t.declaration);
-			bottomTabs.show(callTab);
 		});
 		bottomTabs.show(consoleTab);
 		horizontal.setWeights(new int[] {24, 76});
@@ -220,18 +200,19 @@ public class MainWindow {
 		windowControls(left, SIDE);
 		windowControls(bottom, BOTTOM);
 		editors.setWindowControls(controls(EDITOR));
-		run = new RunController(display, shell, editors, console, problemsPane, junitPane, profilePane, debugPane, assist, bottomTabs, consoleTab, problemsTab, profileTab, debugTab, junitTab, () -> currentFile(), () -> refreshSources(), m -> error(m));
-		debugPane.setOpener(l -> openLine(l));
-		debugPane.setClasspath(() -> project == null ? "" : project.classpathString());
-		debugPane.setCompleter((file, text, offset, done) -> assist.complete(file, text, offset, done));
-		debugPane.setActions(() -> run.resumeDebug(), () -> run.stepInto(), () -> run.stepOver(), () -> run.stepOut(), () -> run.dropToFrame(), () -> run.stop());
+		launch = new LaunchService(display, shell, editors, console, problemsPane, assist, bottomTabs, consoleTab, problemsTab, () -> currentFile(), () -> refreshSources(), m -> error(m));
 		importActions = new ImportActions(shell, assist, () -> project);
 		refactorActions = new RefactorActions(shell, assist);
+		gitPlugin = new GitPlugin();
+		plugins = new PluginManager(List.of(new CallHierarchyPlugin(), new ProfilerPlugin(), new SearchPlugin(), new DebuggerPlugin(), new JUnitPlugin(), new TerminalPlugin(), gitPlugin, new ChatPlugin()), m -> error(m));
+		automation = new Automation(this);
+		plugins.startAll(this);
+		menus = new MenuBuilder(this);
 		menus.addToolItems(toolbar);
 		showToolbar(Theme.loadToolbar());
-		files = new FileActions(shell, () -> project, () -> activeTree(), () -> sourceTab.selected(), () -> refreshTrees(), l -> open(l), m -> error(m), editors, () -> git.repo(), () -> refreshAll());
+		files = new FileActions(shell, () -> project, () -> activeTree(), () -> sourceTab.selected(), () -> refreshTrees(), l -> open(l), m -> error(m), editors, () -> gitPlugin.repo(), () -> refreshAll());
 		menus.buildMenus();
-		editors.setCompileHook(() -> run.runActive());
+		editors.setCompileHook(() -> launch.runActive());
 		projectTree.setMover((f, dir) -> files.moveInto(f, dir));
 		sourceTree.setMover((f, dir) -> files.moveInto(f, dir));
 		projectTree.setOpener(f -> open(new Location(f, 1, 1)));
@@ -245,17 +226,20 @@ public class MainWindow {
 				tab.editor.highlightLine(l.line);
 			}
 		});
-		junitPane.setOpener(l -> openLine(l));
-		profilePane.setOpener(l -> openLine(l));
-		junitPane.setRunner(specs -> run.runSpecs(specs));
-		junitPane.setToolbar(() -> run.rerunAll(), () -> run.rerunFailed(), () -> run.stop(), () -> run.testsRunning(), () -> run.hasTestRun());
-		junitPane.setFixHandler(() -> run.fixTests());
 		console.setInputSink(s -> {
-			run.sendInput(s);
+			launch.sendInput(s);
 		});
 		shell.addListener(SWT.Close, e -> e.doit = confirmExit());
-		shell.addListener(SWT.Dispose, e -> terminal.stop());
-		shell.addListener(SWT.Activate, e -> git.refresh());
+		shell.addListener(SWT.Dispose, e -> {
+			for(Runnable listener : disposeListeners) {
+				listener.run();
+			}
+		});
+		shell.addListener(SWT.Activate, e -> {
+			for(Runnable listener : activateListeners) {
+				listener.run();
+			}
+		});
 		applyTheme();
 	}
 
@@ -385,13 +369,9 @@ public class MainWindow {
 		outlinePane.restyle(theme);
 		problemsPane.restyle(theme);
 		console.restyle();
-		terminal.restyle();
-		junitPane.restyle();
-		callPane.restyle();
-		history.restyle();
-		chat.restyle();
-		searchPane.restyle();
-		debugPane.restyle(theme);
+		for(Runnable listener : restyleListeners) {
+			listener.run();
+		}
 		for(EditorTab tab : editors.tabs()) {
 			tab.editor.restyle();
 		}
@@ -408,14 +388,13 @@ public class MainWindow {
 		Theme.saveToolbar(shown);
 	}
 
-	// a new editor tab: its menu, the committed text its changed lines are marked against, and the debugger's view of it
+	// a new editor tab: its menu and maximize hook, then the features' per-tab wiring
+	// (the committed text its changed lines are marked against, breakpoints, hover values)
 	void tabOpened(EditorTab tab) {
 		new EditorMenu(this).attach(tab);
-		git.loadBaseline(tab);
 		tab.editor.setMaximizeHook(() -> toggleEditorMaximized());
-		if(!tab.isLibrary()) {
-			tab.editor.setBreakpoints(run.breakpointSource(tab.file));
-			tab.editor.setDebugHover((line, word) -> run.debugHover(tab.file, line, word));
+		for(Consumer<EditorTab> listener : tabListeners) {
+			listener.accept(tab);
 		}
 	}
 
@@ -479,7 +458,7 @@ public class MainWindow {
 	}
 
 	public void showJUnit() {
-		sideTabs.show(junitTab);
+		showSideView("junit");
 	}
 
 	// Shows the Outline tab, and parses the active file again in case it changed while the tab was closed.
@@ -522,7 +501,9 @@ public class MainWindow {
 		editors.reloadClean();
 		refreshTrees();
 		assist.setProject(project);
-		git.projectChanged();
+		for(Runnable listener : projectRefreshedListeners) {
+			listener.run();
+		}
 	}
 
 	public void refreshTrees() {
@@ -561,24 +542,18 @@ public class MainWindow {
 		editors.closeAll();
 		assist.setProject(project);
 		settings = new LaunchSettings(project.root);
-		run.setProject(project, settings);
+		launch.setProject(project, settings);
 		projectTree.setProject(project);
 		sourceTree.setProject(project);
 		console.setProject(project);
-		terminal.setProject(project);
-		chat.setProject(project);
 		problemsPane.setProject(project);
-		junitPane.setProject(project);
-		junitPane.clear();
-		junitTab.setText("JUnit");
-		profilePane.setProject(project);
-		profilePane.clear();
 		problemsPane.setProblems(new ArrayList<Problem>());
 		editors.setProblems(new ArrayList<Problem>());
 		console.clear();
 		shell.setText("JavaPad - " + project.name);
-		git.projectChanged();
-		searchPane.setProject(project);
+		for(Consumer<EclipseProject> listener : projectLoadedListeners) {
+			listener.accept(project);
+		}
 		for(String w : project.warnings) {
 			console.append("warning: " + w + "\n", true);
 		}
@@ -670,61 +645,16 @@ public class MainWindow {
 			error("Cannot save: " + e.getMessage());
 			return;
 		}
-		git.refresh();
+		for(Runnable listener : fileSavedListeners) {
+			listener.run();
+		}
 		if(project != null && project.isSource(tab.file)) {
-			run.build(null);
+			launch.build(null);
 		}
-	}
-
-	// Edit > Find in Files: asks what to look for, searches every project file (using unsaved editor text) and lists the lines in the Search tab.
-	public void findInFiles() {
-		if(project == null) {
-			error("Open a project first.");
-			return;
-		}
-		String initial = lastSearch;
-		EditorTab active = editors.active();
-		if(active != null) {
-			String selected = active.editor.getControl().getSelectionText();
-			if(!selected.isEmpty() && selected.indexOf('\n') < 0 && selected.length() <= 200) {
-				initial = selected;
-			}
-		}
-		FindInFilesDialog.Request req = new FindInFilesDialog(shell).open(initial, searchCase, searchRegex);
-		if(req == null) {
-			return;
-		}
-		lastSearch = req.query;
-		searchCase = req.caseSensitive;
-		searchRegex = req.regex;
-		Pattern pattern = FileSearch.pattern(req.query, req.caseSensitive, req.regex);
-		Map<File, String> unsaved = new HashMap<File, String>();
-		for(EditorTab tab : editors.tabs()) {
-			if(tab.isDirty()) {
-				unsaved.put(tab.file, tab.editor.getContent());
-			}
-		}
-		int mine = ++searchGeneration;
-		AtomicBoolean stopped = new AtomicBoolean();
-		stopSearch = () -> stopped.set(true);
-		searchPane.searching(req.query);
-		showBottomTab("search");
-		Thread t = new Thread(() -> {
-			List<File> found = new ArrayList<File>();
-			listFiles(project.root, found, GitIgnore.of(project.root));
-			FileSearch.Result result = FileSearch.search(found, unsaved, pattern, stopped::get);
-			display.asyncExec(() -> {
-				if(!shell.isDisposed() && mine == searchGeneration) {
-					searchPane.show(req.query, result);
-				}
-			});
-		}, "find-in-files");
-		t.setDaemon(true);
-		t.start();
 	}
 
 	// opens a search result with the match selected
-	void openMatch(File file, int line, int column, int length) {
+	public void openMatch(File file, int line, int column, int length) {
 		if(navigation != null) {
 			navigation.visit(new Location(file, line, column));
 		}
@@ -764,8 +694,8 @@ public class MainWindow {
 			String path = project == null ? tab.file.getName() : project.relative(tab.file).replace(File.separatorChar, '/');
 			all.add("Tab: " + path + (tab.isDirty() ? " *" : ""), () -> editors.show(tab));
 		}
-		all.addAll(menus.commands());
-		menus.addGitCommands(all);
+		all.addAll(commandsReg.palette());
+		commandsReg.addDynamic(all);
 		lastCommands = all;
 		return new CommandDialog(shell, text -> all.find(text, 300));
 	}
@@ -813,7 +743,7 @@ public class MainWindow {
 		}
 	}
 
-	void listFiles(File dir, List<File> out, GitIgnore ignore) {
+	public void listFiles(File dir, List<File> out, GitIgnore ignore) {
 		File[] children = dir.listFiles();
 		if(children == null || out.size() > 50000) {
 			return;
@@ -856,7 +786,7 @@ public class MainWindow {
 		}
 	}
 
-	File currentFile() {
+	public File currentFile() {
 		EditorTab tab = editors.active();
 		if(tab != null) {
 			return tab.file;
@@ -865,7 +795,7 @@ public class MainWindow {
 	}
 
 	public void runSelected() {
-		run.runFrom(activeTree().selected());
+		launch.runFrom(activeTree().selected());
 	}
 
 	// Selection if there is one, else the whole file; only Java files have a formatter.
@@ -960,27 +890,21 @@ public class MainWindow {
 	}
 
 	public void automate() {
-		new Automation(this).run();
+		automation.run();
 	}
 
-	// Used by Automation: shows one of the tabs by name (problems, console, call, history, chat, search at the bottom;
+	// Used by Automation: shows one of the views by name (problems, console, call, history, chat, search at the bottom;
 	// junit and outline in the sidebar); a closed one is reopened.
 	public void showBottomTab(String name) {
-		if(name.equals("junit")) {
-			showJUnit();
-			return;
-		}
 		if(name.equals("outline")) {
 			showOutline();
 			return;
 		}
-		BottomTabs.Tab tab = bottomTabs.named(name);
-		if(tab != null) {
-			bottomTabs.show(tab);
+		if(name.equals("junit")) {
+			showSideView("junit");
+			return;
 		}
-		if(tab == terminalTab) {
-			terminal.ensureStarted();
-		}
+		showBottomView(name.equals("callhierarchy") ? "call" : name);
 	}
 
 	public void showSourcesTree() {
@@ -999,15 +923,326 @@ public class MainWindow {
 		return project;
 	}
 
-	public RunController runner() {
-		return run;
-	}
-
-	public JUnitPane junit() {
-		return junitPane;
-	}
-
 	public Display display() {
 		return display;
+	}
+
+	// ---- Ide: the core services and the features' registries ----
+
+	public Theme theme() {
+		return theme;
+	}
+
+	public EditorTabs editors() {
+		return editors;
+	}
+
+	public CodeAssist assist() {
+		return assist;
+	}
+
+	public ConsolePane console() {
+		return console;
+	}
+
+	public ProblemsPane problems() {
+		return problemsPane;
+	}
+
+	public BottomTabs bottomTabs() {
+		return bottomTabs;
+	}
+
+	public SideTabs sideTabs() {
+		return sideTabs;
+	}
+
+	public Composite bottomParent() {
+		return bottom;
+	}
+
+	public Composite sideParent() {
+		return left;
+	}
+
+	public ProjectTree projectTree() {
+		return projectTree;
+	}
+
+	public ProjectTree sourceTree() {
+		return sourceTree;
+	}
+
+	public NavigationActions navigation() {
+		return navigation;
+	}
+
+	public ImportActions importActions() {
+		return importActions;
+	}
+
+	public RefactorActions refactorActions() {
+		return refactorActions;
+	}
+
+	public FileActions files() {
+		return files;
+	}
+
+	public LaunchService launch() {
+		return launch;
+	}
+
+	public Commands commands() {
+		return commandsReg;
+	}
+
+	public Automation automation() {
+		return automation;
+	}
+
+	public PluginManager plugins() {
+		return plugins;
+	}
+
+	public Shell shell() {
+		return shell;
+	}
+
+	public void setAcceleratorsEnabled(boolean on) {
+		if(menus != null) {
+			menus.setAccelerators(on);
+		}
+	}
+
+	public AutoCloseable onProjectLoaded(Consumer<EclipseProject> listener) {
+		projectLoadedListeners.add(listener);
+		return () -> projectLoadedListeners.remove(listener);
+	}
+
+	public AutoCloseable onProjectRefreshed(Runnable listener) {
+		projectRefreshedListeners.add(listener);
+		return () -> projectRefreshedListeners.remove(listener);
+	}
+
+	public AutoCloseable onFileSaved(Runnable listener) {
+		fileSavedListeners.add(listener);
+		return () -> fileSavedListeners.remove(listener);
+	}
+
+	public AutoCloseable onActivate(Runnable listener) {
+		activateListeners.add(listener);
+		return () -> activateListeners.remove(listener);
+	}
+
+	public AutoCloseable onDispose(Runnable listener) {
+		disposeListeners.add(listener);
+		return () -> disposeListeners.remove(listener);
+	}
+
+	public AutoCloseable onTabOpened(Consumer<EditorTab> listener) {
+		tabListeners.add(listener);
+		return () -> tabListeners.remove(listener);
+	}
+
+	public AutoCloseable onRestyle(Runnable listener) {
+		restyleListeners.add(listener);
+		return () -> restyleListeners.remove(listener);
+	}
+
+	public AutoCloseable onBottomSelection(Consumer<String> listener) {
+		bottomSelectionListeners.add(listener);
+		return () -> bottomSelectionListeners.remove(listener);
+	}
+
+	public ViewHandle registerBottomView(String id, String title, Control control, boolean open, int showOrder, Runnable onShow) {
+		BottomTabs.Tab tab = bottomTabs.add(id, title, control, open);
+		ViewEntry entry = new ViewEntry(id, title, false, showOrder, onShow, control);
+		entry.bottomTab = tab;
+		viewEntries.add(entry);
+		for(Consumer<ViewEntry> listener : viewAddedListeners) {
+			listener.accept(entry);
+		}
+		return new ViewHandle() {
+			public BottomTabs.Tab bottomTab() {
+				return tab;
+			}
+
+			public SideTabs.Tab sideTab() {
+				return null;
+			}
+
+			public void close() {
+				if(viewEntries.remove(entry)) {
+					bottomTabs.remove(tab);
+					control.dispose();
+					for(Consumer<ViewEntry> listener : viewRemovedListeners) {
+						listener.accept(entry);
+					}
+				}
+			}
+		};
+	}
+
+	public ViewHandle registerSideView(String id, String title, Control control, int showOrder) {
+		SideTabs.Tab tab = sideTabs.add(title, control);
+		ViewEntry entry = new ViewEntry(id, title, true, showOrder, null, control);
+		entry.sideTab = tab;
+		viewEntries.add(entry);
+		for(Consumer<ViewEntry> listener : viewAddedListeners) {
+			listener.accept(entry);
+		}
+		return new ViewHandle() {
+			public BottomTabs.Tab bottomTab() {
+				return null;
+			}
+
+			public SideTabs.Tab sideTab() {
+				return tab;
+			}
+
+			public void close() {
+				if(viewEntries.remove(entry)) {
+					sideTabs.remove(tab);
+					control.dispose();
+					for(Consumer<ViewEntry> listener : viewRemovedListeners) {
+						listener.accept(entry);
+					}
+				}
+			}
+		};
+	}
+
+	public List<ViewEntry> views() {
+		return new ArrayList<ViewEntry>(viewEntries);
+	}
+
+	public void addViewListener(Consumer<ViewEntry> added, Consumer<ViewEntry> removed) {
+		viewAddedListeners.add(added);
+		viewRemovedListeners.add(removed);
+	}
+
+	public void showBottomView(String id) {
+		for(ViewEntry entry : viewEntries) {
+			if(!entry.side && entry.id.equals(id)) {
+				bottomTabs.show(entry.bottomTab);
+				if(entry.onShow != null) {
+					entry.onShow.run();
+				}
+				return;
+			}
+		}
+	}
+
+	public void showSideView(String id) {
+		for(ViewEntry entry : viewEntries) {
+			if(entry.side && entry.id.equals(id)) {
+				sideTabs.show(entry.sideTab);
+				if(entry.onShow != null) {
+					entry.onShow.run();
+				}
+				return;
+			}
+		}
+	}
+
+	public AutoCloseable addEditorMenuItem(EditorMenuItem item) {
+		editorMenuItemsList.add(item);
+		fireEditorMenuChanged();
+		return () -> {
+			editorMenuItemsList.remove(item);
+			fireEditorMenuChanged();
+		};
+	}
+
+	public List<EditorMenuItem> editorMenuItems() {
+		return new ArrayList<EditorMenuItem>(editorMenuItemsList);
+	}
+
+	// contributed editor items changed: re-attach the menus of the open editors
+	private void fireEditorMenuChanged() {
+		for(Runnable listener : editorMenuListeners) {
+			listener.run();
+		}
+		for(EditorTab tab : editors.tabs()) {
+			new EditorMenu(this).attach(tab);
+		}
+	}
+
+	public AutoCloseable addTreeMenuItem(TreeMenuItem item) {
+		treeMenuItemsList.add(item);
+		if(!item.separator) {
+			// the sidebar menu's items are in the Ctrl+3 list too, as they were when the menu was built by hand
+			treePalette.put(item, commandsReg.registerPalette("Sidebar > " + item.text, item.action));
+		}
+		fireTreeMenuChanged();
+		return () -> {
+			AutoCloseable palette = treePalette.remove(item);
+			if(palette != null) {
+				try {
+					palette.close();
+				} catch(Exception e) {
+					e.printStackTrace();
+				}
+			}
+			treeMenuItemsList.remove(item);
+			fireTreeMenuChanged();
+		};
+	}
+
+	public List<TreeMenuItem> treeMenuItems() {
+		return new ArrayList<TreeMenuItem>(treeMenuItemsList);
+	}
+
+	private void fireTreeMenuChanged() {
+		for(Runnable listener : treeMenuListeners) {
+			listener.run();
+		}
+	}
+
+	public AutoCloseable addMenuContribution(String menu, DynamicMenu contribution) {
+		menuContributions.computeIfAbsent(menu, m -> new ArrayList<DynamicMenu>()).add(contribution);
+		for(Consumer<String> listener : menuAddedListeners) {
+			listener.accept(menu);
+		}
+		return () -> {
+			List<DynamicMenu> list = menuContributions.get(menu);
+			if(list != null && list.remove(contribution)) {
+				for(Consumer<String> listener : menuRemovedListeners) {
+					listener.accept(menu);
+				}
+			}
+		};
+	}
+
+	public List<DynamicMenu> menuContributions(String menu) {
+		List<DynamicMenu> list = menuContributions.get(menu);
+		return list == null ? new ArrayList<DynamicMenu>() : new ArrayList<DynamicMenu>(list);
+	}
+
+	public AutoCloseable addTreeMenuContribution(DynamicMenu contribution) {
+		treeMenuContributionsList.add(contribution);
+		fireTreeMenuChanged();
+		return () -> {
+			treeMenuContributionsList.remove(contribution);
+			fireTreeMenuChanged();
+		};
+	}
+
+	public List<DynamicMenu> treeMenuContributions() {
+		return new ArrayList<DynamicMenu>(treeMenuContributionsList);
+	}
+
+	public void addMenuContributionListener(Consumer<String> added, Consumer<String> removed) {
+		menuAddedListeners.add(added);
+		menuRemovedListeners.add(removed);
+	}
+
+	public void addEditorMenuListener(Runnable changed) {
+		editorMenuListeners.add(changed);
+	}
+
+	public void addTreeMenuListener(Runnable changed) {
+		treeMenuListeners.add(changed);
 	}
 }

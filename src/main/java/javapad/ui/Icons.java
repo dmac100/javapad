@@ -10,27 +10,51 @@ import org.eclipse.swt.widgets.Display;
 
 // Toolbar icons, drawn in code so they need no resource files and look right on light and dark themes
 public class Icons {
-	public static final int FOLDER = 0;
-	public static final int SAVE = 1;
-	public static final int BUILD = 2;
-	public static final int RUN = 3;
-	public static final int TESTS = 4;
-	public static final int STOP = 5;
-	public static final int RERUN_ALL = 6;
-	public static final int RERUN_FAILED = 7;
-	public static final int SIDEBAR = 8;
-	public static final int COMMIT = 9;
-	public static final int FIX = 10;
-	public static final int DEBUG = 11;
-	public static final int STEP_INTO = 12;
-	public static final int STEP_OVER = 13;
-	public static final int STEP_OUT = 14;
-	public static final int DROP_FRAME = 15;
+	// Every toolbar icon by name; the int constants below are their ordinals, kept for callers that still pass ints.
+	public enum Icon {
+		FOLDER,
+		SAVE,
+		BUILD,
+		RUN,
+		TESTS,
+		STOP,
+		RERUN_ALL,
+		RERUN_FAILED,
+		SIDEBAR,
+		COMMIT,
+		FIX,
+		DEBUG,
+		STEP_INTO,
+		STEP_OVER,
+		STEP_OUT,
+		DROP_FRAME
+	}
+
+	public static final int FOLDER = Icon.FOLDER.ordinal();
+	public static final int SAVE = Icon.SAVE.ordinal();
+	public static final int BUILD = Icon.BUILD.ordinal();
+	public static final int RUN = Icon.RUN.ordinal();
+	public static final int TESTS = Icon.TESTS.ordinal();
+	public static final int STOP = Icon.STOP.ordinal();
+	public static final int RERUN_ALL = Icon.RERUN_ALL.ordinal();
+	public static final int RERUN_FAILED = Icon.RERUN_FAILED.ordinal();
+	public static final int SIDEBAR = Icon.SIDEBAR.ordinal();
+	public static final int COMMIT = Icon.COMMIT.ordinal();
+	public static final int FIX = Icon.FIX.ordinal();
+	public static final int DEBUG = Icon.DEBUG.ordinal();
+	public static final int STEP_INTO = Icon.STEP_INTO.ordinal();
+	public static final int STEP_OVER = Icon.STEP_OVER.ordinal();
+	public static final int STEP_OUT = Icon.STEP_OUT.ordinal();
+	public static final int DROP_FRAME = Icon.DROP_FRAME.ordinal();
 
 	static final int SIZE = 20;
 	static final RGB KEY = new RGB(255, 0, 255);
 
 	public static Image create(Display display, int icon) {
+		return create(display, Icon.values()[icon]);
+	}
+
+	public static Image create(Display display, Icon icon) {
 		Image image = new Image(display, SIZE, SIZE);
 		GC gc = new GC(image);
 		gc.setAntialias(SWT.OFF);
@@ -59,7 +83,7 @@ public class Icons {
 		gc.fillPolygon(new int[] {11, 10, 19, 10, 15, 4});
 	}
 
-	static void draw(GC gc, int icon) {
+	static void draw(GC gc, Icon icon) {
 		switch(icon) {
 			case FOLDER:
 				fill(gc, 220, 170, 50);

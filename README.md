@@ -76,19 +76,18 @@ The menus show the rest.
 
 | Package | What it holds |
 | --- | --- |
-| `javapad.ui` | The SWT window: `MainWindow`, `Theme`, `Icons`, `FileUtil`. Subpackages below. |
+| `javapad.ui` | The SWT window: `MainWindow` (the core IDE), `Theme`, `Icons`, `FileUtil`. Subpackages below. |
+| `javapad.plugin` | The feature plugin API: `Plugin`, the `Ide` facade features register with, the command/view registries, and `PluginManager`. |
+| `javapad.feature.*` | The independent features, one package each (`git`, `debugger`, `profiler`, `junit`, `chat`, `terminal`, `search`, `callhierarchy`), each with a `…Plugin` that registers its views, commands and editor contributions with the core. A feature can be disabled by listing its id in `~/.javapad/disabled-plugins` or `-Djavapad.disabled=id,…`. |
 | `javapad.ui.editor` | The code editor, its tabs, completion, and editing helpers. |
-| `javapad.ui.chat` | The AI chat pane, the choice of AI, and its stream and markdown handling. |
-| `javapad.ui.terminal` | The terminal and console panes and ANSI parsing. |
-| `javapad.ui.git` | Git menu, actions, commit, diff and history views. |
 | `javapad.ui.dialog` | Find, command and confirmation dialogs. |
-| `javapad.ui.pane` | Side and bottom panes: project tree, outline, problems, search, JUnit, debug, call hierarchy, profile. |
-| `javapad.ui.action` | Menu building and file, navigation, import and run actions. |
-| `javapad.lang` | Code intelligence on javac's Tree API (including the outline), the formatter, and text search. No SWT. |
-| `javapad.git` | The `git` command line and what is parsed from it. No SWT. |
-| `javapad.run`, `javapad.build` | Compiling, starting programs and tests, and the debugger. |
+| `javapad.ui.pane` | The core side and bottom panes: project tree, outline, problems, console. |
+| `javapad.ui.action` | Rendering the menus, toolbar and Ctrl+3 list from the command registry, the file/navigation/import actions, `LaunchService` (build, run, hot swap, the one running process), and the headless `Automation`. |
+| `javapad.lang` | Code intelligence on javac's Tree API (including the outline) and the formatter. No SWT. |
+| `javapad.feature.git.engine` | The `git` command line and what is parsed from it. No SWT. |
+| `javapad.run`, `javapad.build` | Compiling and starting programs (the launch service's engines); the debugger, profiler and test engines live with their features. |
 | `javapad.model` | The Eclipse project files and `.gitignore` rules. |
-| `javapad.runner` | Classes that run inside the edited project's JVM. |
+| `javapad.feature.junit.runner` | Classes that run inside the edited project's JVM. |
 
 Code style: tabs, `if(`, braces on every block, the opening brace on the same line, one statement per line, fields first.
 

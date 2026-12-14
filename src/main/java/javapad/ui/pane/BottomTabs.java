@@ -158,4 +158,13 @@ public class BottomTabs implements TabDrag.Host {
 			tab.item.setText(text);
 		}
 	}
+
+	// Takes a tab out for good (its feature was disabled); the caller disposes the control.
+	public void remove(Tab tab) {
+		tabs.remove(tab);
+		if(tab.item != null && !tab.item.isDisposed()) {
+			tab.item.dispose();
+		}
+		tab.item = null;
+	}
 }

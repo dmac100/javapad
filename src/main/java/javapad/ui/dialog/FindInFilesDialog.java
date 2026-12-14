@@ -1,7 +1,7 @@
 package javapad.ui.dialog;
 
 import java.util.regex.PatternSyntaxException;
-import javapad.lang.FileSearch;
+import javapad.feature.search.FileSearch;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;

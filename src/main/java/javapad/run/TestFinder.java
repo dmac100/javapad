@@ -207,7 +207,7 @@ public class TestFinder {
 	}
 
 	// The first and last 1-based lines of the named @Test method (including its annotations), or null.
-	static int[] methodLines(String content, String method) {
+	public static int[] methodLines(String content, String method) {
 		if(method == null) {
 			return null;
 		}

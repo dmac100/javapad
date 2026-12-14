@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import javax.lang.model.SourceVersion;
-import javapad.git.Blame;
-import javapad.git.Commit;
-import javapad.git.LineDiff;
+import javapad.feature.git.engine.Blame;
+import javapad.feature.git.engine.Commit;
+import javapad.feature.git.engine.LineDiff;
 import javapad.lang.CompletionEngine;
 import javapad.lang.ImportEditor;
 import javapad.lang.IndentConverter;
@@ -91,7 +91,8 @@ public class CodeEditor {
 	private int tooltipEnd = -1;
 	// the debugger's view of this file: its breakpoints, the line it is stopped at and the values of variables
 	private BreakpointSource breakpoints;
-	private DebugHover debugHover;
+	// hover value providers, tried in order; the first that answers wins
+	private final List<DebugHover> debugHovers = new ArrayList<DebugHover>();
 	private int executionLine;
 	private CompletionPopup popup;
 	private int completionGeneration;
@@ -292,7 +293,17 @@ public class CodeEditor {
 	}
 
 	public void setDebugHover(DebugHover hover) {
-		debugHover = hover;
+		debugHovers.clear();
+		if(hover != null) {
+			debugHovers.add(hover);
+		}
+	}
+
+	// Adds one more hover value provider, after the ones already there.
+	public void addDebugHover(DebugHover hover) {
+		if(hover != null) {
+			debugHovers.add(hover);
+		}
 	}
 
 	public void redrawBreakpoints() {
@@ -810,8 +821,14 @@ public class CodeEditor {
 		final String content = text.getText();
 		int[] word = offset >= 0 ? Renamer.wordAt(content, offset) : null;
 		// while the program is stopped, a variable's name shows its value
-		if(debugHover != null && word != null) {
-			String value = debugHover.valueAt(text.getLineAtOffset(offset) + 1, content.substring(word[0], word[1]));
+		if(word != null) {
+			String value = null;
+			for(DebugHover hover : debugHovers) {
+				value = hover.valueAt(text.getLineAtOffset(offset) + 1, content.substring(word[0], word[1]));
+				if(value != null) {
+					break;
+				}
+			}
 			if(value != null) {
 				tooltipRequest++;
 				tooltipStart = -1;

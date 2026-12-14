@@ -75,7 +75,7 @@ public class HotSwap {
 		return "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,quiet=y,address=127.0.0.1:" + port;
 	}
 
-	static int freePort() {
+	public static int freePort() {
 		try(ServerSocket s = new ServerSocket(0)) {
 			return s.getLocalPort();
 		} catch(IOException e) {
@@ -258,7 +258,7 @@ public class HotSwap {
 		return result;
 	}
 
-	static void sleep(long ms) {
+	public static void sleep(long ms) {
 		try {
 			Thread.sleep(ms);
 		} catch(InterruptedException e) {

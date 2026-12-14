@@ -117,6 +117,15 @@ public class SideTabs implements TabDrag.Host {
 		folder.setSelection(tab.item);
 	}
 
+	// Takes a tab out for good (its feature was disabled); the caller disposes the control.
+	public void remove(Tab tab) {
+		tabs.remove(tab);
+		if(tab.item != null && !tab.item.isDisposed()) {
+			tab.item.dispose();
+		}
+		tab.item = null;
+	}
+
 	public List<CTabFolder> folders() {
 		List<CTabFolder> list = new ArrayList<CTabFolder>();
 		list.add(folder);

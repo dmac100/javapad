@@ -2,8 +2,8 @@ package javapad.ui.editor;
 
 import javapad.ui.Theme;
 
-import javapad.git.Blame;
-import javapad.git.Commit;
+import javapad.feature.git.engine.Blame;
+import javapad.feature.git.engine.Commit;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Font;

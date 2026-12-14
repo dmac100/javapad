@@ -13,6 +13,10 @@ public class CommandList {
 		commands.put(label, action);
 	}
 
+	public void remove(String label) {
+		commands.remove(label);
+	}
+
 	public void addAll(CommandList other) {
 		commands.putAll(other.commands);
 	}

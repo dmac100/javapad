@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import javapad.model.ClasspathParser;
 import javapad.model.EclipseProject;
-import javapad.runner.JUnit4Runner;
+import javapad.feature.junit.runner.JUnit4Runner;
 
 public class Launcher {
 	private final EclipseProject project;
@@ -111,7 +111,7 @@ public class Launcher {
 				cmd.add(spec.indexOf('#') < 0 ? "--select-class=" + spec : "--select-method=" + spec);
 			}
 		} else {
-			cmd.add("javapad.runner.JUnit4Runner");
+			cmd.add("javapad.feature.junit.runner.JUnit4Runner");
 			cmd.add(new File(reportDir, "junit4.xml").getAbsolutePath());
 			cmd.addAll(specs);
 		}

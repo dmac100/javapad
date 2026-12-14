@@ -1,7 +1,7 @@
 package javapad.ui.action;
 
 import javapad.ui.FileUtil;
-import javapad.ui.chat.Prompt;
+import javapad.ui.dialog.Prompt;
 import javapad.ui.dialog.ConfirmDialog;
 import javapad.ui.editor.Location;
 import javapad.ui.pane.ProjectTree;
@@ -13,8 +13,8 @@ import java.nio.file.Path;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import javapad.git.GitRepo;
-import javapad.git.GitResult;
+import javapad.feature.git.engine.GitRepo;
+import javapad.feature.git.engine.GitResult;
 import javapad.model.EclipseProject;
 import javapad.ui.editor.EditorTab;
 import javapad.ui.editor.EditorTabs;

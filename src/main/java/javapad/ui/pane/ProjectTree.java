@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
-import javapad.git.GitStatus;
+import javapad.feature.git.engine.GitStatus;
 import javapad.model.EclipseProject;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.dnd.DND;
