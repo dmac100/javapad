@@ -63,10 +63,14 @@ public class CodeEditor {
 	private int changeRequest;
 	private int bulletDigits;
 	private boolean replaying;
+	// set while a whole file is put into the editor, when breakpoints keep their lines
+	private boolean loading;
 	private int[] cursorsBeforeKey;
 	private Edit lastCursorEdit;
 	private Runnable modifyHook;
 	private Runnable compileHook;
+	// Ctrl+M, set by the window: maximizes or restores the editor
+	private Runnable maximizeHook;
 	private final Completion completion;
 	private final LineEdits edits;
 	private final ScrollPastEnd pastEnd;
@@ -85,6 +89,10 @@ public class CodeEditor {
 	private int tooltipRequest;
 	private int tooltipStart = -1;
 	private int tooltipEnd = -1;
+	// the debugger's view of this file: its breakpoints, the line it is stopped at and the values of variables
+	private BreakpointSource breakpoints;
+	private DebugHover debugHover;
+	private int executionLine;
 	private CompletionPopup popup;
 	private int completionGeneration;
 	private final boolean java;
@@ -101,6 +109,22 @@ public class CodeEditor {
 
 	public interface TooltipFinder {
 		void find(String text, int offset, int length, Consumer<String> done);
+	}
+
+	// The breakpoints of the file in this editor; lines are 1-based.
+	public interface BreakpointSource {
+		boolean isBreakpoint(int line);
+
+		void toggle(int line);
+
+		// The lines from firstLine were replaced: removed lines gone, added lines in their place. atLineStart
+		// tells an insertion at the start of the line from one in the middle of it.
+		void linesChanged(int firstLine, int removed, int added, boolean atLineStart);
+	}
+
+	// The value of a variable of the suspended program at a line, shown when the mouse rests on its name.
+	public interface DebugHover {
+		String valueAt(int line, String word);
 	}
 
 	// What the blame view needs from git; the callbacks run on the UI thread.
@@ -173,7 +197,18 @@ public class CodeEditor {
 			}
 			paintChanges(e.gc);
 			paintMarks(e.gc);
+			paintBreakpoints(e.gc);
+			paintExecution(e.gc);
 			renaming.paint(e.gc);
+		});
+		// the line the debugger stopped at, behind its text
+		text.addLineBackgroundListener(e -> {
+			if(executionLine > 0 && e.lineOffset >= 0) {
+				int line = text.getLineAtOffset(e.lineOffset);
+				if(line == executionLine - 1) {
+					e.lineBackground = theme.execution;
+				}
+			}
 		});
 		lineStates.add(JavaLexer.STATE_NORMAL);
 		makeBullets();
@@ -206,7 +241,26 @@ public class CodeEditor {
 		text.addListener(SWT.MouseDown, e -> controlClick(e));
 		// StyledText handles additive clicks itself, before widget mouse listeners run.
 		Listener addCursor = e -> {
-			if(e.widget == text && e.button == 1 && e.stateMask == SWT.CTRL && !renaming.active()) {
+			if(e.widget != text || e.button != 1) {
+				return;
+			}
+			// a click in the left margin sets or clears a breakpoint, without moving the caret
+			if(e.x < text.getLeftMargin()) {
+				if(breakpoints != null) {
+					try {
+						int line = text.getLineIndex(e.y);
+						if(line >= 0 && line < text.getLineCount()) {
+							breakpoints.toggle(line + 1);
+							text.redraw();
+							e.doit = false;
+						}
+					} catch(IllegalArgumentException ex) {
+						// below the last line
+					}
+				}
+				return;
+			}
+			if(e.stateMask == SWT.CTRL && !renaming.active()) {
 				e.stateMask = SWT.MOD3;
 				completionGeneration++;
 			}
@@ -230,6 +284,28 @@ public class CodeEditor {
 
 	public void setTooltipFinder(TooltipFinder finder) {
 		this.tooltipFinder = finder;
+	}
+
+	public void setBreakpoints(BreakpointSource source) {
+		breakpoints = source;
+		text.redraw();
+	}
+
+	public void setDebugHover(DebugHover hover) {
+		debugHover = hover;
+	}
+
+	public void redrawBreakpoints() {
+		text.redraw();
+	}
+
+	// The line the debugger is stopped at (1-based), or 0 for none.
+	public void setExecutionLine(int line) {
+		if(text.isDisposed() || executionLine == line) {
+			return;
+		}
+		executionLine = line;
+		text.redraw();
 	}
 
 	// When a whole identifier is selected, shows where else the same thing is used.
@@ -368,15 +444,21 @@ public class CodeEditor {
 		compileHook = hook;
 	}
 
+	public void setMaximizeHook(Runnable hook) {
+		maximizeHook = hook;
+	}
+
 	public void setModifyHook(Runnable hook) {
 		modifyHook = hook;
 	}
 
 	public void setContent(String content) {
 		renaming.discard();
+		loading = true;
 		replaying = true;
 		text.setText(content);
 		replaying = false;
+		loading = false;
 		undo.clear();
 		redo.clear();
 		rebuildStates(0);
@@ -425,8 +507,8 @@ public class CodeEditor {
 		gc.dispose();
 		text.setLeftMargin(markSize() + 6);
 		bulletDigits = Math.max(3, String.valueOf(text.getLineCount()).length());
-		// a whole number of tab stops, as tabs are measured from the start of the line number column
-		int bulletWidth = (bulletDigits + 1 + TAB_WIDTH - 1) / TAB_WIDTH * TAB_WIDTH;
+		// the number and a space; the width is part of the line's own layout, so tabs in the text still align
+		int bulletWidth = bulletDigits + 1;
 		StyleRange normal = new StyleRange();
 		normal.foreground = theme.gutter;
 		normal.metrics = new GlyphMetrics(0, 0, bulletWidth * charWidth);
@@ -559,6 +641,42 @@ public class CodeEditor {
 		return false;
 	}
 
+	// The breakpoint dots, over the problem marks of their line (an error still shows as a squiggle and in the
+	// Problems tab).
+	void paintBreakpoints(GC gc) {
+		if(breakpoints == null) {
+			return;
+		}
+		int size = markSize();
+		int lines = text.getLineCount();
+		int first = text.getTopIndex();
+		int visible = text.getClientArea().height / Math.max(1, text.getLineHeight()) + 2;
+		gc.setBackground(theme.breakpoint);
+		for(int line = first; line < Math.min(lines, first + visible); line++) {
+			if(!breakpoints.isBreakpoint(line + 1)) {
+				continue;
+			}
+			int y = text.getLinePixel(line) + (text.getLineHeight(text.getOffsetAtLine(line)) - size) / 2;
+			gc.fillOval(3, y, size, size);
+		}
+	}
+
+	// A green arrow at the line the debugger stopped at.
+	void paintExecution(GC gc) {
+		if(executionLine <= 0 || executionLine > text.getLineCount()) {
+			return;
+		}
+		int line = executionLine - 1;
+		int y = text.getLinePixel(line);
+		int height = text.getLineHeight(text.getOffsetAtLine(line));
+		if(y + height < 0 || y > text.getClientArea().height) {
+			return;
+		}
+		int size = Math.max(5, markSize() - 4);
+		gc.setBackground(theme.debugArrow);
+		gc.fillPolygon(new int[] {1, y + (height - size) / 2, 1 + size, y + height / 2, 1, y + (height + size) / 2});
+	}
+
 	void updateBracket() {
 		if(codeMask == null || codeMask.length != text.getCharCount()) {
 			codeMask = BracketMatcher.codeMask(text.getText());
@@ -683,6 +801,27 @@ public class CodeEditor {
 			}
 			return;
 		}
+		int offset = -1;
+		try {
+			offset = text.getOffsetAtPoint(new Point(x, y));
+		} catch(Exception ex) {
+			offset = -1;
+		}
+		final String content = text.getText();
+		int[] word = offset >= 0 ? Renamer.wordAt(content, offset) : null;
+		// while the program is stopped, a variable's name shows its value
+		if(debugHover != null && word != null) {
+			String value = debugHover.valueAt(text.getLineAtOffset(offset) + 1, content.substring(word[0], word[1]));
+			if(value != null) {
+				tooltipRequest++;
+				tooltipStart = -1;
+				if(!value.equals(shownTip)) {
+					shownTip = value;
+					text.setToolTipText(value);
+				}
+				return;
+			}
+		}
 		if(tooltipFinder == null) {
 			tooltipRequest++;
 			tooltipStart = -1;
@@ -692,13 +831,6 @@ public class CodeEditor {
 			}
 			return;
 		}
-		int offset = -1;
-		try {
-			offset = text.getOffsetAtPoint(new Point(x, y));
-		} catch(Exception ex) {
-			offset = -1;
-		}
-		int[] word = offset >= 0 ? Renamer.wordAt(text.getText(), offset) : null;
 		if(word == null) {
 			tooltipRequest++;
 			tooltipStart = -1;
@@ -713,7 +845,6 @@ public class CodeEditor {
 		final int request = ++tooltipRequest;
 		final int start = word[0];
 		final int length = word[1] - word[0];
-		final String content = text.getText();
 		// wait for the pointer to rest, so moving over code does not analyze every position
 		text.getDisplay().timerExec(150, () -> {
 			if(text.isDisposed() || request != tooltipRequest) {
@@ -838,6 +969,11 @@ public class CodeEditor {
 		occurrenceRequest++;
 		occurrences = new ArrayList<int[]>();
 		int firstLine = text.getLineAtOffset(e.start);
+		if(breakpoints != null && !loading) {
+			// breakpoints follow their line as lines are added or removed around them
+			breakpoints.linesChanged(firstLine + 1, lineBreaks(e.replacedText), lineBreaks(text.getTextRange(e.start, e.length)),
+				text.getOffsetAtLine(firstLine) == e.start);
+		}
 		lineStates.clear();
 		rebuildStates(0);
 		if(firstLine >= 0) {
@@ -1429,6 +1565,13 @@ public class CodeEditor {
 			e.doit = false;
 			if(compileHook != null) {
 				compileHook.run();
+			}
+			return true;
+		}
+		if(ctrl && e.keyCode == 'm') {
+			e.doit = false;
+			if(maximizeHook != null) {
+				maximizeHook.run();
 			}
 			return true;
 		}

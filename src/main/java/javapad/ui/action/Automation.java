@@ -10,6 +10,7 @@ import java.io.File;
 import javapad.lang.Outline;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Link;
@@ -32,6 +33,12 @@ public class Automation {
 	static final String COMMAND_RUN = "javapad.commandrun";
 	// text of the open file to select before an action; a "|" in it puts the cursor there instead
 	static final String PICK = "javapad.pick";
+	// with action=debug: the line of the open file to set a breakpoint at before debugging
+	static final String BREAKPOINT = "javapad.breakpoint";
+	// with action=debug: rests the mouse on this word (on the javapad.hover line, if given) and prints its tooltip
+	static final String DEBUG_WORD = "javapad.debugword";
+	// with action=debug: evaluates this in the Debug tab's REPL and prints what it showed
+	static final String REPL = "javapad.repl";
 	// with action=blame: the line whose blame block the mouse rests on, and the popup link to follow then
 	static final String HOVER = "javapad.hover";
 	static final String LINK = "javapad.link";
@@ -126,6 +133,32 @@ public class Automation {
 		} else if(action.equals("profile")) {
 			run.setIdleHook(finish);
 			run.profileActive();
+		} else if(action.equals("debug")) {
+			EditorTab tab = window.editors.active();
+			int line = Integer.getInteger(BREAKPOINT, 0);
+			if(tab != null && line > 0) {
+				run.toggleBreakpoint(tab.file, line);
+				tab.editor.redrawBreakpoints();
+			}
+			run.debugActive();
+			String word = System.getProperty(DEBUG_WORD, "");
+			if(!word.isEmpty()) {
+				int wait = Integer.getInteger(WAIT, 1200);
+				display.timerExec(Math.max(2000, wait / 2), () -> hoverWord(word));
+			}
+			String replCode = System.getProperty(REPL, "");
+			if(!replCode.isEmpty()) {
+				int wait = Integer.getInteger(WAIT, 1200);
+				display.timerExec(Math.max(2500, wait / 2), () -> runRepl(run, replCode.split("\n---\n"), 0));
+			}
+			if(shot != null) {
+				int wait = Integer.getInteger(WAIT, 1200);
+				display.timerExec(wait, () -> {
+					window.screenshot(shot);
+					run.stop();
+					window.getShell().dispose();
+				});
+			}
 		} else if(action.equals("test")) {
 			run.setIdleHook(finish);
 			run.runTests();
@@ -305,6 +338,43 @@ public class Automation {
 		if(chosen != null) {
 			window.open(new Location(tab.file, chosen.line, chosen.column));
 		}
+	}
+
+	// Rests the mouse on a word of the active file (on the javapad.hover line when given) and prints the tooltip it
+	// gets, so a headless run can check the debugger's variable values.
+	void hoverWord(String word) {
+		EditorTab tab = window.editors.active();
+		if(tab == null) {
+			return;
+		}
+		StyledText text = tab.editor.getControl();
+		String content = tab.editor.getContent();
+		int line = Integer.getInteger(HOVER, 0);
+		int from = line > 0 && line <= text.getLineCount() ? text.getOffsetAtLine(line - 1) : 0;
+		int to = line > 0 && line <= text.getLineCount() ? from + text.getLine(line - 1).length() : content.length();
+		int at = content.indexOf(word, from);
+		if(at < 0 || at + word.length() > to) {
+			System.err.println("debug hover " + word + ": not found");
+			return;
+		}
+		Point where = text.getLocationAtOffset(at + 1);
+		Event move = new Event();
+		move.x = where.x;
+		move.y = where.y + text.getLineHeight() / 2;
+		text.notifyListeners(SWT.MouseMove, move);
+		System.err.println("debug hover " + word + ": " + text.getToolTipText());
+	}
+
+	// Runs REPL snippets one after the other, printing what each showed (javapad.repl, separated by --- lines).
+	void runRepl(RunController run, String[] codes, int at) {
+		if(at >= codes.length) {
+			return;
+		}
+		String code = codes[at].trim();
+		run.evaluateInRepl(code, lines -> {
+			System.err.println("repl " + code + ": " + lines);
+			runRepl(run, codes, at + 1);
+		});
 	}
 
 	void press(int keyCode) {

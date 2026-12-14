@@ -17,6 +17,8 @@ A small desktop editor (SWT) for Eclipse-style Java projects. It opens a project
 - **Build, run, test:** compiles in process, runs main classes and JUnit 4 or 5 tests, and shows problems, console output (which also takes input; Ctrl+F searches it while it has focus) and test results. **Run > Fix Tests** runs the tests, replaces literal expected values in failed `assertEquals`/`assertArrayEquals` calls with the actual values from the failure messages, and re-runs only the failures until they pass or a round makes no progress.
 - **Hot swap:** saving while a main class is running puts the changed method bodies into the running program, like Eclipse's hot code replace. Changes the JVM cannot take (added or removed methods or fields, for example) are reported in the console and need a restart. Run > Hot Swap on Save turns it off.
 - **Profiler:** Run > Profile runs the project's main class with Java Flight Recorder, and when it exits the Profile tab lists the classes and methods it saw, hottest first, with each method's own time and the time of everything it called.
+- **Debugger:** Run > Debug (F9) starts a main class under the Java debugger and opens the Debug tab with the call stack and the variables of each frame. Click the left margin of an editor (or press Ctrl+Shift+B) to set or clear a breakpoint; breakpoints are red dots, kept per file. When the program stops, its line is highlighted, and resting the mouse on a variable in the editor shows its value. Continue (F8), Step Into (Shift+F5), Step Over (F6) and Step Out (F7) move through the program; expanding a frame or an object in the Debug tab shows its variables and fields, and selecting a frame opens its line. Drop to Frame goes back to a caller frame selected in the stack (its side effects are not undone), and Remove All Breakpoints clears every breakpoint.
+- **Debug REPL:** the left half of the Debug tab is a REPL that runs Java inside the debugged VM, styled like the AI chat: what you type and what it shows share one text area, with the prompt at the end in its own colour. What you type is compiled as a nested class of the stopped class, so its imports, its private members, `this` and the parameters and locals of the stopped frame are all in scope, and it reads and changes the real objects (their fields, methods and collections), not copies. Enter evaluates (Ctrl+Enter forces it, Shift+Enter or an unfinished block continues it, Up/Down at the edge of the prompt recall earlier snippets), an assignment to a local is written back into the frame, declarations stay available to the calls after them, `import` lines add imports to the session, and names complete with Ctrl+Space, Tab or after a dot, using the editor's completion engine. Snippets run on their own thread, so a slow one does not freeze the window. The right half shows the call stack and, under it, the parameters and locals of the selected frame; the REPL's scope is the innermost frame and its variables have their erased types (no generic arguments). Snippets compile the editor's text of the file, so unsaved or not yet swapped-in edits can differ from the running code, and an unrelated compile error in the file stops them too.
 - **Terminal:** a tab with your login shell on a real pseudo-terminal (colours, full-screen programs, scrollback), starting in the project folder.
 - **Outline:** the Outline tab in the sidebar lists the types, methods and fields of the open file in source order, highlights the one around the caret, and jumps to the one you choose.
 - **Navigation:** open a declaration or implementation, go to a method of the current file by name (Ctrl+O, like Eclipse's quick outline), call hierarchy, open a file by name, search the project's files, a toolbar button (and Ctrl+Alt+W) shows the open file in the sidebar (a Stop button in the Search tab's header ends a long search and keeps what it found).
@@ -63,6 +65,9 @@ Without Maven: put the jars in `lib/` on the class path, compile `src/main/java`
 | Ctrl+Shift+J | Open test or tested class |
 | Ctrl+B | Build |
 | Ctrl+R / F11 | Run the active file / repeat the last run |
+| F9 | Debug the active file |
+| Ctrl+Shift+B | Set or clear a breakpoint at the caret |
+| F8 / Shift+F5 / F6 / F7 | Continue / step into / step over / step out |
 | Ctrl+F11 | Run the tests |
 
 The menus show the rest.
@@ -77,11 +82,11 @@ The menus show the rest.
 | `javapad.ui.terminal` | The terminal and console panes and ANSI parsing. |
 | `javapad.ui.git` | Git menu, actions, commit, diff and history views. |
 | `javapad.ui.dialog` | Find, command and confirmation dialogs. |
-| `javapad.ui.pane` | Side and bottom panes: project tree, outline, problems, search, JUnit, call hierarchy, profile. |
+| `javapad.ui.pane` | Side and bottom panes: project tree, outline, problems, search, JUnit, debug, call hierarchy, profile. |
 | `javapad.ui.action` | Menu building and file, navigation, import and run actions. |
 | `javapad.lang` | Code intelligence on javac's Tree API (including the outline), the formatter, and text search. No SWT. |
 | `javapad.git` | The `git` command line and what is parsed from it. No SWT. |
-| `javapad.run`, `javapad.build` | Compiling, and starting programs and tests. |
+| `javapad.run`, `javapad.build` | Compiling, starting programs and tests, and the debugger. |
 | `javapad.model` | The Eclipse project files and `.gitignore` rules. |
 | `javapad.runner` | Classes that run inside the edited project's JVM. |
 

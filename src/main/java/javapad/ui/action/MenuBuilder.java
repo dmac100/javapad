@@ -46,6 +46,7 @@ public class MenuBuilder {
 		new ToolItem(bar, SWT.SEPARATOR);
 		item(bar, "Build", Icons.BUILD, () -> w.run.build(null));
 		item(bar, "Run", Icons.RUN, () -> w.run.runActive());
+		item(bar, "Debug", Icons.DEBUG, () -> w.run.debugActive());
 		item(bar, "Run Tests", Icons.TESTS, () -> w.run.runTests());
 		stopItem = item(bar, "Stop", Icons.STOP, () -> w.run.stop());
 		stopItem.setEnabled(false);
@@ -125,8 +126,9 @@ public class MenuBuilder {
 		// Alt+Shift+Up and Alt+Shift+Down are handled by the editor itself
 		menuItem(edit, "Expand Selection", 0, () -> w.withEditor(t -> t.editor.expandSelection()));
 		menuItem(edit, "Shrink Selection", 0, () -> w.withEditor(t -> t.editor.shrinkSelection()));
-		menuItem(edit, "Add Cursors Above", 0, () -> w.withEditor(t -> t.editor.addCursorsVertically(true)));
-		menuItem(edit, "Add Cursors Below", 0, () -> w.withEditor(t -> t.editor.addCursorsVertically(false)));
+		// no menu items: the editor keys (Ctrl+Shift+Up/Down) run these, and the command list
+		commands.add("Edit > Add Cursors Above", () -> w.withEditor(t -> t.editor.addCursorsVertically(true)));
+		commands.add("Edit > Add Cursors Below", () -> w.withEditor(t -> t.editor.addCursorsVertically(false)));
 		Menu view = submenu(bar, "View");
 		MenuItem darkItem = new MenuItem(view, SWT.CHECK);
 		darkItem.setText("Dark Mode");
@@ -136,14 +138,14 @@ public class MenuBuilder {
 			darkItem.setSelection(!darkItem.getSelection());
 			w.setDark(darkItem.getSelection());
 		});
-		menuItem(view, "Maximize / Restore Editor", SWT.MOD1 | 'M', () -> w.toggleEditorMaximized());
-		menuItem(view, "Maximize Side View", 0, () -> w.maximizeArea(MainWindow.SIDE));
-		menuItem(view, "Maximize Bottom View", 0, () -> w.maximizeArea(MainWindow.BOTTOM));
-		menuItem(view, "Minimize Side View", 0, () -> w.minimizeArea(MainWindow.SIDE));
-		menuItem(view, "Minimize Bottom View", 0, () -> w.minimizeArea(MainWindow.BOTTOM));
-		menuItem(view, "Restore Layout", 0, () -> w.restoreLayout());
-		new MenuItem(view, SWT.SEPARATOR);
-		MenuItem toolbarItem = new MenuItem(view, SWT.CHECK);
+		// no menu items: the tab strip's buttons (and Ctrl+M for the editor) run these, and the command list
+		commands.add("View > Maximize / Restore Editor", () -> w.toggleEditorMaximized());
+		commands.add("View > Maximize Side View", () -> w.maximizeArea(MainWindow.SIDE));
+		commands.add("View > Maximize Bottom View", () -> w.maximizeArea(MainWindow.BOTTOM));
+		commands.add("View > Minimize Side View", () -> w.minimizeArea(MainWindow.SIDE));
+		commands.add("View > Minimize Bottom View", () -> w.minimizeArea(MainWindow.BOTTOM));
+		commands.add("View > Restore Layout", () -> w.restoreLayout());
+		new MenuItem(view, SWT.SEPARATOR);		MenuItem toolbarItem = new MenuItem(view, SWT.CHECK);
 		toolbarItem.setText("Show Toolbar");
 		toolbarItem.setSelection(w.toolbarShown());
 		toolbarItem.addListener(SWT.Selection, e -> w.showToolbar(toolbarItem.getSelection()));
@@ -186,6 +188,8 @@ public class MenuBuilder {
 		menuItem(show, "Outline", 0, () -> w.showOutline());
 		menuItem(show, "Problems", 0, () -> w.bottomTabs.show(w.problemsTab));
 		menuItem(show, "Console", 0, () -> w.bottomTabs.show(w.consoleTab));
+		menuItem(show, "Debug", 0, () -> w.bottomTabs.show(w.debugTab));
+		menuItem(show, "Profile", 0, () -> w.bottomTabs.show(w.profileTab));
 		menuItem(show, "JUnit", 0, () -> w.showJUnit());
 		menuItem(show, "Call Hierarchy", 0, () -> w.bottomTabs.show(w.callTab));
 		menuItem(show, "Search", 0, () -> w.bottomTabs.show(w.searchTab));
@@ -228,6 +232,7 @@ public class MenuBuilder {
 		menuItem(runMenu, "Run Main Class...", 0, () -> w.run.runMainClass());
 		menuItem(runMenu, "Profile", 0, () -> w.run.profileActive());
 		menuItem(runMenu, "Profile Main Class...", 0, () -> w.run.profileMainClass());
+		menuItem(runMenu, "Debug", SWT.F9, () -> w.run.debugActive());
 		menuItem(runMenu, "Run Tests", SWT.MOD1 | SWT.F11, () -> w.run.runTests());
 		menuItem(runMenu, "Fix Tests", 0, () -> w.run.fixTests());
 		menuItem(runMenu, "Run Test at Cursor", SWT.MOD1 | SWT.ALT | 'R', () -> w.run.runTestAtCursor());
@@ -235,6 +240,15 @@ public class MenuBuilder {
 		menuItem(runMenu, "Re-run Failed Tests", 0, () -> w.run.rerunFailed());
 		menuItem(runMenu, "Program Arguments...", 0, () -> w.editArguments());
 		menuItem(runMenu, "Stop", 0, () -> w.run.stop());
+		new MenuItem(runMenu, SWT.SEPARATOR);
+		menuItem(runMenu, "Toggle Breakpoint", SWT.MOD1 | SWT.SHIFT | 'B', () -> w.run.toggleBreakpoint());
+		menuItem(runMenu, "Remove All Breakpoints", 0, () -> w.run.clearBreakpoints());
+		menuItem(runMenu, "Continue", SWT.F8, () -> w.run.resumeDebug());
+		menuItem(runMenu, "Step Into", SWT.SHIFT | SWT.F5, () -> w.run.stepInto());
+		menuItem(runMenu, "Step Over", SWT.F6, () -> w.run.stepOver());
+		menuItem(runMenu, "Step Out", SWT.F7, () -> w.run.stepOut());
+		menuItem(runMenu, "Drop to Frame", 0, () -> w.run.dropToFrame());
+		new MenuItem(runMenu, SWT.SEPARATOR);
 		MenuItem hotSwapItem = new MenuItem(runMenu, SWT.CHECK);
 		hotSwapItem.setText("Hot Swap on Save");
 		hotSwapItem.setSelection(w.run.hotSwapOn());
