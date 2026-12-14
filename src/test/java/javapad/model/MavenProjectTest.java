@@ -15,8 +15,8 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-// A pom.xml in a throwaway local Maven repository: generating the .classpath writes its dependencies
-// in, an existing .classpath is used as written, and an m2e Maven container in one uses the pom.xml.
+// A pom.xml in a throwaway local Maven repository: generating the .classpath writes a Maven classpath
+// container into it, an existing .classpath is used as written, and such a container uses the pom.xml.
 public class MavenProjectTest {
 	@Rule
 	public TemporaryFolder temp = new TemporaryFolder();
@@ -90,7 +90,7 @@ public class MavenProjectTest {
 	}
 
 	@Test
-	public void generatedClasspathContainsPomDependenciesTransitively() throws Exception {
+	public void generatedClasspathUsesMavenContainerForPomDependenciesTransitively() throws Exception {
 		artifact("com.example", "shared", "2.0", pom("com.example", "shared", "2.0", ""));
 		artifact("com.example", "alpha", "1.0", pom("com.example", "alpha", "1.0", deps(dep("com.example", "shared", "2.0"))));
 		artifact("com.example", "beta", "1.0", pom("com.example", "beta", "1.0", ""));
@@ -103,8 +103,9 @@ public class MavenProjectTest {
 		assertTrue(project.libraries.contains(jar("com.example", "beta", "1.0")));
 		assertTrue(project.classpathString().contains(jar("com.example", "alpha", "1.0").getPath()));
 		String written = Files.readString(dir.toPath().resolve(".classpath"));
-		assertTrue(written.contains(jar("com.example", "alpha", "1.0").getPath()));
-		assertTrue(written.contains(jar("com.example", "shared", "2.0").getPath()));
+		assertTrue(written.contains("<classpathentry kind=\"con\" path=\"org.eclipse.m2e.MAVEN2_CLASSPATH_CONTAINER\"/>"));
+		assertFalse(written.contains(jar("com.example", "alpha", "1.0").getPath()));
+		assertFalse(written.contains(jar("com.example", "shared", "2.0").getPath()));
 		assertTrue(project.warnings.isEmpty());
 	}
 
@@ -145,7 +146,9 @@ public class MavenProjectTest {
 
 		EclipseProject project = EclipseProject.regenerate(dir);
 		assertTrue(project.libraries.contains(jar("com.example", "alpha", "1.0")));
-		assertTrue(Files.readString(dir.toPath().resolve(".classpath")).contains(jar("com.example", "alpha", "1.0").getPath()));
+		String written = Files.readString(dir.toPath().resolve(".classpath"));
+		assertTrue(written.contains("org.eclipse.m2e.MAVEN2_CLASSPATH_CONTAINER"));
+		assertFalse(written.contains(jar("com.example", "alpha", "1.0").getPath()));
 	}
 
 	@Test
@@ -221,7 +224,7 @@ public class MavenProjectTest {
 
 		EclipseProject project = EclipseProject.open(dir);
 		assertTrue(project.libraries.contains(jar("com.example", "ghost", "1.0")));
-		String messages = project.warnings.toString() + project.notes.toString();
+		String messages = project.warnings.toString();
 		assertTrue(messages.contains("ghost"));
 		assertTrue(messages.contains("not in local repository"));
 	}

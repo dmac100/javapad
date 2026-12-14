@@ -40,8 +40,8 @@ public class EclipseProject {
 	}
 
 	// Picks up source folders and classpath entries that appeared after the project was opened, by
-	// re-reading the .classpath as written (a generated one carries the pom.xml dependencies, and an
-	// m2e Maven container in an existing one is expanded from the pom.xml); true if anything changed.
+	// re-reading the .classpath as written (expanding a Maven classpath container in it from the
+	// pom.xml, so pom changes are picked up too); true if anything changed.
 	public boolean refreshSources() throws Exception {
 		if(sourceFolders.isEmpty()) {
 			ProjectGenerator.addMissingSources(root);

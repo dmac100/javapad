@@ -21,11 +21,13 @@ import org.w3c.dom.NodeList;
 
 // Reads a project's pom.xml and resolves its dependencies, transitively, to jars in the local Maven
 // repository (~/.m2/repository, or maven.repo.local / settings.xml when those say otherwise).
-// The jars are written into a .classpath that JavaPad generates (and used for an m2e Maven container
-// in an existing one), so they are on the classpath when editing (code intelligence), compiling and
-// running. Nothing is downloaded: an artifact that is not in the local repository is still listed by
-// path (so it is picked up once downloaded) and reported as a warning. Parsed poms are cached across
-// resolves, keyed by path and modification time, so re-resolving on a refresh stays cheap.
+// The jars are gathered for a Maven classpath container entry (org.eclipse.m2e.MAVEN2_CLASSPATH_CONTAINER):
+// the one ProjectGenerator writes into a .classpath it generates for a project with a pom.xml, and one an
+// existing .classpath (m2e's, say) carries. Expanding the container puts the jars on the classpath when
+// editing (code intelligence), compiling and running. Nothing is downloaded: an artifact that is not in
+// the local repository is still listed by path (so it is picked up once downloaded) and reported as a
+// warning. Parsed poms are cached across resolves, keyed by path and modification time, so re-resolving
+// on a refresh stays cheap.
 public class MavenProject {
 	private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}]+)\\}");
 	private static final Map<String, Pom> PARSED_POMS = new HashMap<String, Pom>();

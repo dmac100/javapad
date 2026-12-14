@@ -153,7 +153,8 @@ public class ClasspathParser {
 			return;
 		}
 		if(path.startsWith("org.eclipse.m2e.MAVEN2_CLASSPATH_CONTAINER")) {
-			// an existing .classpath is used as written; this container in it means the pom.xml dependencies
+			// the Maven classpath container (written by JavaPad when it generates the .classpath, or by m2e):
+			// the pom.xml dependencies, resolved in the local Maven repository
 			project.libraries.addAll(MavenProject.dependencyJars(dir, project.warnings));
 			return;
 		}
