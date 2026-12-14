@@ -20,7 +20,8 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 // Reads a project's pom.xml and resolves its dependencies, transitively, to jars in the local Maven
-// repository (~/.m2/repository, or maven.repo.local / settings.xml when those say otherwise).
+// repository (~/.m2/repository, or maven.repo.local / settings.xml when those say otherwise). The same
+// resolution, through POMs, is reused for Gradle and sbt dependencies found in their caches.
 // The jars are gathered for a Maven classpath container entry (org.eclipse.m2e.MAVEN2_CLASSPATH_CONTAINER):
 // the one ProjectGenerator writes into a .classpath it generates for a project with a pom.xml, and one an
 // existing .classpath (m2e's, say) carries. Expanding the container puts the jars on the classpath when
@@ -32,14 +33,100 @@ public class MavenProject {
 	private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}]+)\\}");
 	private static final Map<String, Pom> PARSED_POMS = new HashMap<String, Pom>();
 
-	private final File repo;
+	private final ArtifactStore store;
 	private final List<String> warnings;
 	private final Map<String, EffectivePom> effectivePoms = new HashMap<String, EffectivePom>();
 	private final Set<String> loadingPoms = new HashSet<String>();
 
-	private MavenProject(File repo, List<String> warnings) {
-		this.repo = repo.toPath().toAbsolutePath().normalize().toFile();
+	MavenProject(ArtifactStore store, List<String> warnings) {
+		this.store = store;
 		this.warnings = warnings;
+	}
+
+	// Where artifacts are found: the Maven local repository layout, or the Gradle cache layout.
+	interface ArtifactStore {
+		File find(String group, String artifact, String version, String fileName);
+
+		List<String> versions(String group, String artifact);
+
+		String missing(String coordinates);
+	}
+
+	static class MavenStore implements ArtifactStore {
+		private final File root;
+		private final String label;
+		private final String hint;
+
+		MavenStore(File root) {
+			this(root, "Maven", "run mvn dependency:resolve");
+		}
+
+		MavenStore(File root, String label, String hint) {
+			this.root = root.toPath().toAbsolutePath().normalize().toFile();
+			this.label = label;
+			this.hint = hint;
+		}
+
+		public File find(String group, String artifact, String version, String fileName) {
+			Path path = root.toPath().resolve(group.replace('.', '/')).resolve(artifact).resolve(version).resolve(fileName);
+			return path.toAbsolutePath().normalize().toFile();
+		}
+
+		public List<String> versions(String group, String artifact) {
+			return versionFolders(root.toPath().resolve(group.replace('.', '/')).resolve(artifact).toFile());
+		}
+
+		public String missing(String coordinates) {
+			return label + " dependency not in local repository: " + coordinates + " (" + hint + ")";
+		}
+	}
+
+	// The Gradle cache: modules-2/files-2.1/<group>/<artifact>/<version>/<origin hash>/<file>
+	static class GradleStore implements ArtifactStore {
+		private final File root;
+
+		GradleStore(File root) {
+			this.root = root.toPath().toAbsolutePath().normalize().toFile();
+		}
+
+		public File find(String group, String artifact, String version, String fileName) {
+			File dir = root.toPath().resolve(group.replace('.', '/')).resolve(artifact).resolve(version).toFile();
+			File direct = new File(dir, fileName);
+			if(direct.isFile()) {
+				return direct;
+			}
+			File[] origins = dir.listFiles();
+			if(origins != null) {
+				for(File origin : origins) {
+					File candidate = new File(origin, fileName);
+					if(candidate.isFile()) {
+						return candidate;
+					}
+				}
+			}
+			return direct;
+		}
+
+		public List<String> versions(String group, String artifact) {
+			return versionFolders(root.toPath().resolve(group.replace('.', '/')).resolve(artifact).toFile());
+		}
+
+		public String missing(String coordinates) {
+			return "Gradle dependency not in local repository: " + coordinates + " (run gradle dependencies to download it)";
+		}
+	}
+
+	static List<String> versionFolders(File folder) {
+		List<String> versions = new ArrayList<String>();
+		File[] files = folder.listFiles();
+		if(files != null) {
+			for(File file : files) {
+				if(file.isDirectory()) {
+					versions.add(file.getName());
+				}
+			}
+		}
+		return versions;
 	}
 
 	// One dependency from a pom (or dependencyManagement entry), before interpolation unless said otherwise.
@@ -163,22 +250,32 @@ public class MavenProject {
 	}
 
 	static List<File> resolve(File pom, File repo, List<String> warnings) throws Exception {
-		return new MavenProject(repo, warnings).resolve(pom);
+		return new MavenProject(new MavenStore(repo), warnings).resolve(pom);
 	}
 
 	// The dependency jars of a pom, nearest declaration winning (Maven's mediation), in breadth-first order.
 	List<File> resolve(File pomFile) throws Exception {
 		EffectivePom top = effectivePom(pomFile);
-		List<File> jars = new ArrayList<File>();
 		if(top == null) {
-			return jars;
+			return new ArrayList<File>();
 		}
 		Map<String, Dependency> topManaged = managed(top);
-		Queue<Resolution> queue = new ArrayDeque<Resolution>();
-		Set<String> seen = new HashSet<String>();
+		List<Dependency> direct = new ArrayList<Dependency>();
 		for(Dependency raw : top.dependencies) {
 			Dependency dependency = interpolate(raw, top.properties);
 			applyManaged(dependency, topManaged, false);
+			direct.add(dependency);
+		}
+		return resolveDependencies(direct, topManaged);
+	}
+
+	// The dependency jars of already-declared dependencies (a Gradle or sbt build's), resolved transitively
+	// through their POMs in this store, with the project's managed versions (its BOMs) applied over transitives.
+	List<File> resolveDependencies(List<Dependency> direct, Map<String, Dependency> topManaged) {
+		List<File> jars = new ArrayList<File>();
+		Queue<Resolution> queue = new ArrayDeque<Resolution>();
+		Set<String> seen = new HashSet<String>();
+		for(Dependency dependency : direct) {
 			consider(queue, seen, dependency, null, new ArrayList<String>(), true);
 		}
 		while(!queue.isEmpty()) {
@@ -190,6 +287,18 @@ public class MavenProject {
 			expand(node, topManaged, queue, seen);
 		}
 		return jars;
+	}
+
+	// The pom file of an artifact in this store, or null when it is not there.
+	File pomFileFor(String group, String artifact, String version) {
+		File pom = artifactFile(group, artifact, version, artifact + "-" + version + ".pom");
+		return pom.isFile() ? pom : null;
+	}
+
+	// The effective dependencyManagement of a pom file in this store.
+	Map<String, Dependency> managementOf(File pomFile) throws Exception {
+		EffectivePom pom = effectivePom(pomFile);
+		return pom == null ? new LinkedHashMap<String, Dependency>() : managed(pom);
 	}
 
 	// Enqueues a dependency unless mediation, optionality, scope or an exclusion rules it out.
@@ -251,7 +360,7 @@ public class MavenProject {
 		try {
 			pom = effectivePom(pomFile);
 		} catch(Exception e) {
-			warn("Cannot read Maven pom for " + node.dependency.coordinates() + ": " + e.getMessage());
+			warn("Cannot read pom for " + node.dependency.coordinates() + ": " + e.getMessage());
 			return;
 		}
 		if(pom == null) {
@@ -312,7 +421,7 @@ public class MavenProject {
 		}
 		File jar = artifactFile(dependency.group, dependency.artifact, version, dependency.artifact + "-" + version + (dependency.effectiveClassifier().isEmpty() ? "" : "-" + dependency.effectiveClassifier()) + ".jar");
 		if(!jar.isFile()) {
-			warn("Maven dependency not in local repository: " + dependency.coordinates() + " (run mvn dependency:resolve)");
+			warn(store.missing(dependency.coordinates()));
 		}
 		return jar;
 	}
@@ -326,32 +435,45 @@ public class MavenProject {
 	}
 
 	File artifactFile(String group, String artifact, String version, String fileName) {
-		Path path = repo.toPath().resolve(group.replace('.', '/')).resolve(artifact).resolve(version).resolve(fileName);
-		return path.toAbsolutePath().normalize().toFile();
+		return store.find(group, artifact, version, fileName);
 	}
 
-	// The version to use for a dependency: itself, or the highest version in the local repository that a range allows.
+	// The version to use for a dependency: itself, or the highest locally cached version a range or a
+	// dynamic version (1.+, latest.release) allows.
 	String resolveVersion(Dependency dependency) {
 		String version = dependency.version.trim();
 		if(version.isEmpty()) {
-			warn("Maven dependency without a version: " + dependency.group + ":" + dependency.artifact);
+			warn("Dependency without a version: " + dependency.group + ":" + dependency.artifact);
 			return null;
 		}
 		if(version.contains("${")) {
-			warn("Maven dependency with an unresolved version: " + dependency.group + ":" + dependency.artifact + ":" + version);
+			warn("Dependency with an unresolved version: " + dependency.group + ":" + dependency.artifact + ":" + version);
 			return null;
 		}
-		if(!(version.startsWith("[") || version.startsWith("("))) {
-			dependency.version = version;
-			return version;
+		String resolved = null;
+		if(version.startsWith("[") || version.startsWith("(")) {
+			resolved = resolveRange(dependency.group, dependency.artifact, version);
+		} else if(version.equals("latest.release") || version.equals("latest.integration")) {
+			resolved = highestVersion(dependency.group, dependency.artifact, "");
+		} else if(version.endsWith("+")) {
+			resolved = highestVersion(dependency.group, dependency.artifact, version.substring(0, version.length() - 1));
 		}
-		String range = resolveRange(dependency.group, dependency.artifact, version);
-		if(range == null) {
-			warn("No local Maven version matches " + dependency.coordinates());
+		if(resolved == null && (version.startsWith("[") || version.startsWith("(") || version.endsWith("+") || version.startsWith("latest."))) {
+			warn("No locally cached version matches " + dependency.coordinates());
 			return null;
 		}
-		dependency.version = range;
-		return range;
+		dependency.version = resolved == null ? version : resolved;
+		return dependency.version;
+	}
+
+	String highestVersion(String group, String artifact, String prefix) {
+		String best = null;
+		for(String name : store.versions(group, artifact)) {
+			if(name.startsWith(prefix) && (best == null || compareVersions(name, best) > 0)) {
+				best = name;
+			}
+		}
+		return best;
 	}
 
 	String resolveRange(String group, String artifact, String range) {
@@ -365,17 +487,8 @@ public class MavenProject {
 			lower = inside.substring(0, comma).trim();
 			upper = inside.substring(comma + 1).trim();
 		}
-		File folder = repo.toPath().resolve(group.replace('.', '/')).resolve(artifact).toFile();
-		File[] versions = folder.listFiles();
-		if(versions == null) {
-			return null;
-		}
 		String best = null;
-		for(File candidate : versions) {
-			if(!candidate.isDirectory()) {
-				continue;
-			}
-			String name = candidate.getName();
+		for(String name : store.versions(group, artifact)) {
 			if(!lower.isEmpty() && (compareVersions(name, lower) < 0 || (!lowerInclusive && compareVersions(name, lower) == 0))) {
 				continue;
 			}
@@ -468,7 +581,7 @@ public class MavenProject {
 			}
 			File bomPom = artifactFile(bom.group, bom.artifact, version, bom.artifact + "-" + version + ".pom");
 			if(!bomPom.isFile()) {
-				warn("Maven BOM not in local repository: " + bom.coordinates());
+				warn("BOM not in local repository: " + bom.coordinates());
 			} else {
 				try {
 					EffectivePom bomEffective = effectivePom(bomPom);
@@ -478,7 +591,7 @@ public class MavenProject {
 						}
 					}
 				} catch(Exception e) {
-					warn("Cannot read Maven BOM " + bom.coordinates() + ": " + e.getMessage());
+					warn("Cannot read BOM " + bom.coordinates() + ": " + e.getMessage());
 				}
 			}
 			boms.remove(key);

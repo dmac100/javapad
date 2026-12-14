@@ -5,7 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class ProjectGenerator {
 	public static List<String> ensure(File dir) throws Exception {
@@ -15,7 +17,9 @@ public class ProjectGenerator {
 			notes.add("Created .project");
 		}
 		if(!new File(dir, ".classpath").exists()) {
-			notes.add("Created .classpath (" + writeClasspath(dir) + ")");
+			List<String> problems = new ArrayList<String>();
+			notes.add("Created .classpath (" + writeClasspath(dir, problems) + ")");
+			notes.addAll(problems);
 		}
 		return notes;
 	}
@@ -31,7 +35,7 @@ public class ProjectGenerator {
 		if(text.contains("kind=\"src\"") || sourceFolders(dir).isEmpty()) {
 			return false;
 		}
-		writeClasspath(dir);
+		writeClasspath(dir, new ArrayList<String>());
 		return true;
 	}
 
@@ -39,7 +43,9 @@ public class ProjectGenerator {
 		List<String> notes = new ArrayList<String>();
 		writeProject(dir);
 		notes.add("Regenerated .project");
-		notes.add("Regenerated .classpath (" + writeClasspath(dir) + ")");
+		List<String> problems = new ArrayList<String>();
+		notes.add("Regenerated .classpath (" + writeClasspath(dir, problems) + ")");
+		notes.addAll(problems);
 		return notes;
 	}
 
@@ -93,28 +99,73 @@ public class ProjectGenerator {
 		return jars;
 	}
 
-	// The .classpath written for a project: its lib jars, plus a Maven classpath container entry when it
-	// has a pom.xml. The container is expanded from the pom.xml when the .classpath is read (by JavaPad,
-	// or by m2e in Eclipse), so the file itself lists no individual Maven jars.
-	static String writeClasspath(File dir) throws Exception {
+	// The .classpath written for a project: its lib jars, plus its build tool's dependencies when it has a
+	// recognised build file and no pom.xml (the first found of Gradle, sbt and Ant wins). For Maven the
+	// dependencies go in as a classpath container entry, expanded from the pom.xml when the .classpath is
+	// read (by JavaPad, or by m2e in Eclipse), so the file itself lists no individual Maven jars; the other
+	// tools' jars are listed, resolved in their local caches. Problems (an artifact not yet downloaded, say)
+	// go to problems.
+	static String writeClasspath(File dir, List<String> problems) throws Exception {
 		List<String> sources = sourceFolders(dir);
-		List<String> jars = libraries(dir);
+		List<String> entries = new ArrayList<String>(libraries(dir));
+		Set<File> seen = new HashSet<File>();
+		for(String entry : entries) {
+			seen.add(new File(dir, entry).getAbsoluteFile().toPath().normalize().toFile());
+		}
 		boolean maven = MavenProject.hasPom(dir);
+		String kind = maven ? ", Maven dependencies" : "";
+		if(!maven && GradleProject.hasGradle(dir)) {
+			GradleProject.Result result = GradleProject.dependencyJars(dir, problems);
+			for(String file : result.files) {
+				addEntry(entries, seen, dir, file);
+			}
+			for(File jar : result.jars) {
+				if(seen.add(jar)) {
+					entries.add(jar.getPath());
+				}
+			}
+			kind = ", Gradle dependencies";
+		} else if(!maven && SbtProject.hasSbt(dir)) {
+			for(File jar : SbtProject.dependencyJars(dir, problems)) {
+				if(seen.add(jar)) {
+					entries.add(jar.getPath());
+				}
+			}
+			kind = ", sbt dependencies";
+		} else if(!maven && AntProject.hasAnt(dir)) {
+			boolean added = false;
+			for(String library : AntProject.references(dir, problems).libraries) {
+				added |= addEntry(entries, seen, dir, library);
+			}
+			if(added) {
+				kind = ", Ant dependencies";
+			}
+		}
 		StringBuilder sb = new StringBuilder();
 		sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<classpath>\n");
 		sb.append("\t<classpathentry kind=\"con\" path=\"org.eclipse.jdt.launching.JRE_CONTAINER\"/>\n");
 		for(String src : sources) {
 			sb.append("\t<classpathentry kind=\"src\" path=\"" + src + "\"/>\n");
 		}
-		for(String jar : jars) {
-			sb.append("\t<classpathentry kind=\"lib\" path=\"" + escape(jar) + "\"/>\n");
+		for(String entry : entries) {
+			sb.append("\t<classpathentry kind=\"lib\" path=\"" + escape(entry) + "\"/>\n");
 		}
 		if(maven) {
 			sb.append("\t<classpathentry kind=\"con\" path=\"org.eclipse.m2e.MAVEN2_CLASSPATH_CONTAINER\"/>\n");
 		}
 		sb.append("\t<classpathentry kind=\"output\" path=\"bin\"/>\n</classpath>\n");
 		Files.write(new File(dir, ".classpath").toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
-		return sources.size() + " source folder(s), " + jars.size() + " jar(s)" + (maven ? ", Maven dependencies" : "");
+		return sources.size() + " source folder(s), " + entries.size() + " jar(s)" + kind;
+	}
+
+	static boolean addEntry(List<String> entries, Set<File> seen, File dir, String entry) {
+		File file = new File(entry);
+		File resolved = file.isAbsolute() ? file : new File(dir, entry);
+		if(!seen.add(resolved.getAbsoluteFile().toPath().normalize().toFile())) {
+			return false;
+		}
+		entries.add(entry);
+		return true;
 	}
 
 	static void writeProject(File dir) throws Exception {
