@@ -113,7 +113,7 @@ public class ClasspathParser {
 				}
 				break;
 			case "con":
-				addContainer(project, path);
+				addContainer(project, dir, path);
 				break;
 			case "var":
 				project.warnings.add("Classpath variable not supported: " + path);
@@ -145,7 +145,16 @@ public class ClasspathParser {
 	}
 
 	static void addContainer(EclipseProject project, String path) {
+		addContainer(project, project.root, path);
+	}
+
+	static void addContainer(EclipseProject project, File dir, String path) {
 		if(path.startsWith("org.eclipse.jdt.launching.JRE_CONTAINER")) {
+			return;
+		}
+		if(path.startsWith("org.eclipse.m2e.MAVEN2_CLASSPATH_CONTAINER")) {
+			// an existing .classpath is used as written; this container in it means the pom.xml dependencies
+			project.libraries.addAll(MavenProject.dependencyJars(dir, project.warnings));
 			return;
 		}
 		if(path.startsWith("org.eclipse.jdt.junit.JUNIT_CONTAINER/4")) {

@@ -39,15 +39,23 @@ public class EclipseProject {
 		return project;
 	}
 
-	// Picks up source folders that appeared after the project was opened; true if the list changed.
+	// Picks up source folders and classpath entries that appeared after the project was opened, by
+	// re-reading the .classpath as written (a generated one carries the pom.xml dependencies, and an
+	// m2e Maven container in an existing one is expanded from the pom.xml); true if anything changed.
 	public boolean refreshSources() throws Exception {
-		if(!sourceFolders.isEmpty() || !ProjectGenerator.addMissingSources(root)) {
-			return false;
+		if(sourceFolders.isEmpty()) {
+			ProjectGenerator.addMissingSources(root);
 		}
 		EclipseProject fresh = ClasspathParser.parse(root);
-		sourceFolders.addAll(fresh.sourceFolders);
-		libraries.addAll(fresh.libraries);
-		return !sourceFolders.isEmpty();
+		boolean changed = false;
+		for(File src : fresh.sourceFolders) {
+			if(!sourceFolders.contains(src)) {
+				sourceFolders.add(src);
+				changed = true;
+			}
+		}
+		changed |= libraries.addAll(fresh.libraries);
+		return changed;
 	}
 
 	public static EclipseProject regenerate(File dir) throws Exception {

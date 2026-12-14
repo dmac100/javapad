@@ -5,7 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class ProjectGenerator {
 	public static List<String> ensure(File dir) throws Exception {
@@ -15,7 +17,9 @@ public class ProjectGenerator {
 			notes.add("Created .project");
 		}
 		if(!new File(dir, ".classpath").exists()) {
-			notes.add("Created .classpath (" + writeClasspath(dir) + ")");
+			List<String> problems = new ArrayList<String>();
+			notes.add("Created .classpath (" + writeClasspath(dir, problems) + ")");
+			notes.addAll(problems);
 		}
 		return notes;
 	}
@@ -31,7 +35,7 @@ public class ProjectGenerator {
 		if(text.contains("kind=\"src\"") || sourceFolders(dir).isEmpty()) {
 			return false;
 		}
-		writeClasspath(dir);
+		writeClasspath(dir, new ArrayList<String>());
 		return true;
 	}
 
@@ -39,7 +43,9 @@ public class ProjectGenerator {
 		List<String> notes = new ArrayList<String>();
 		writeProject(dir);
 		notes.add("Regenerated .project");
-		notes.add("Regenerated .classpath (" + writeClasspath(dir) + ")");
+		List<String> problems = new ArrayList<String>();
+		notes.add("Regenerated .classpath (" + writeClasspath(dir, problems) + ")");
+		notes.addAll(problems);
 		return notes;
 	}
 
@@ -93,9 +99,20 @@ public class ProjectGenerator {
 		return jars;
 	}
 
-	static String writeClasspath(File dir) throws Exception {
+	// The .classpath written for a project: its lib jars, plus the jars of its pom.xml (when it has one)
+	// resolved in the local Maven repository. Problems (an artifact not yet downloaded, say) go to problems.
+	static String writeClasspath(File dir, List<String> problems) throws Exception {
 		List<String> sources = sourceFolders(dir);
 		List<String> jars = libraries(dir);
+		Set<File> seen = new HashSet<File>();
+		for(String jar : jars) {
+			seen.add(new File(dir, jar).getAbsoluteFile().toPath().normalize().toFile());
+		}
+		for(File jar : MavenProject.dependencyJars(dir, problems)) {
+			if(seen.add(jar)) {
+				jars.add(jar.getPath());
+			}
+		}
 		StringBuilder sb = new StringBuilder();
 		sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<classpath>\n");
 		sb.append("\t<classpathentry kind=\"con\" path=\"org.eclipse.jdt.launching.JRE_CONTAINER\"/>\n");
@@ -103,7 +120,7 @@ public class ProjectGenerator {
 			sb.append("\t<classpathentry kind=\"src\" path=\"" + src + "\"/>\n");
 		}
 		for(String jar : jars) {
-			sb.append("\t<classpathentry kind=\"lib\" path=\"" + jar + "\"/>\n");
+			sb.append("\t<classpathentry kind=\"lib\" path=\"" + escape(jar) + "\"/>\n");
 		}
 		sb.append("\t<classpathentry kind=\"output\" path=\"bin\"/>\n</classpath>\n");
 		Files.write(new File(dir, ".classpath").toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));

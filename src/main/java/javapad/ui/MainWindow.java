@@ -811,7 +811,7 @@ public class MainWindow implements Ide {
 				projectTree.setProject(project);
 				sourceTree.setProject(project);
 				assist.setProject(project);
-				console.append("Found source folder(s): " + project.sourceFolders.size() + "\n", false);
+				console.append("Updated project: " + project.sourceFolders.size() + " source folder(s), " + project.libraries.size() + " classpath entries\n", false);
 			}
 		} catch(Exception e) {
 			e.printStackTrace();
