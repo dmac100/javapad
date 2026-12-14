@@ -135,6 +135,8 @@ public class CompareWindow {
 		left = text(sides);
 		right = text(sides);
 		ruler = new DiffRuler(sides, theme, row -> showRow(row));
+		// the strip is beside the right text, whose scrollbar its marks line up with
+		ruler.attach(right);
 		GridData rulerData = new GridData(SWT.FILL, SWT.FILL, false, true);
 		rulerData.widthHint = DiffRuler.WIDTH;
 		ruler.getControl().setLayoutData(rulerData);
@@ -293,6 +295,11 @@ public class CompareWindow {
 		right.redraw();
 	}
 
+	// the rows both sides show at once
+	int visibleRows() {
+		return Math.max(1, left.getClientArea().height / Math.max(1, left.getLineHeight()));
+	}
+
 	// Keeps the other side at the same scroll position. Only a side that moved by itself drives the other, so a side that
 	// can't reach the position (a different scrollbar height) doesn't pull the first one back.
 	void follow(StyledText from, StyledText to) {
@@ -327,7 +334,7 @@ public class CompareWindow {
 		after = null;
 		leftNumbers = new int[0];
 		rightNumbers = new int[0];
-		ruler.setBlocks(blocks, 0);
+		ruler.setBlocks(blocks, 0, 0);
 		left.setText("Loading...");
 		right.setText("");
 		w.git.background(() -> {
@@ -393,7 +400,7 @@ public class CompareWindow {
 			}
 		}
 		blocks = LineDiff.blocks(rows);
-		ruler.setBlocks(blocks, rows.size());
+		ruler.setBlocks(blocks, rows.size(), visibleRows());
 		if(keepScroll) {
 			left.setTopPixel(topPixel);
 		} else {
