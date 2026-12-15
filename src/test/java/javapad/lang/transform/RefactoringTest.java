@@ -1,5 +1,9 @@
-package javapad.lang;
+package javapad.lang.transform;
 
+
+import javapad.lang.ImportEditor;
+import javapad.lang.JavaAnalyzer;
+import javapad.lang.SourceChange;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;

@@ -1,5 +1,11 @@
-package javapad.lang;
+package javapad.lang.transform;
 
+
+import javapad.lang.ImportEditor;
+import javapad.lang.JavaAnalyzer;
+import javapad.lang.LineEndings;
+import javapad.lang.Names;
+import javapad.lang.SourceChange;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.CaseTree;

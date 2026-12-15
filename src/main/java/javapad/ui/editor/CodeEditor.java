@@ -12,14 +12,15 @@ import javax.lang.model.SourceVersion;
 import javapad.feature.git.engine.Blame;
 import javapad.feature.git.engine.Commit;
 import javapad.feature.git.engine.LineDiff;
+import javapad.lang.transform.CommentLines;
 import javapad.lang.CompletionEngine;
 import javapad.lang.ImportEditor;
+import javapad.lang.Outline;
 import javapad.lang.IndentConverter;
 import javapad.lang.JavaFormatter;
 import javapad.lang.LineEndings;
-import javapad.lang.Navigator;
 import javapad.lang.Proposal;
-import javapad.lang.Renamer;
+import javapad.lang.transform.Renamer;
 import javapad.lang.SelectionRanges;
 import javapad.lang.SourceChange;
 import javapad.model.Problem;
@@ -1273,6 +1274,85 @@ public class CodeEditor {
 			int to = end < text.getLineCount() ? text.getOffsetAtLine(end) : text.getCharCount();
 			text.setSelection(text.getOffsetAtLine(first), to);
 		}
+	}
+
+	// Indents (or outdents) the selected lines, at every cursor.
+	public void shiftLines(boolean outdent) {
+		edits.shiftLines(text.getSelectionRanges(), outdent);
+	}
+
+	// Correct Indentation: formats the indent of the selected lines, or of the caret's line.
+	public void correctIndentation() {
+		Point sel = text.getSelection();
+		int first = sel.x == sel.y ? text.getLineAtOffset(sel.x) : text.getLineAtOffset(sel.x);
+		int last = sel.x == sel.y ? first : text.getLineAtOffset(sel.y);
+		if(sel.x != sel.y && last > first && sel.y == text.getOffsetAtLine(last)) {
+			last--;
+		}
+		JavaFormatter.Result result = JavaFormatter.format(text.getText(), first, last);
+		replaceContentMinimal(result.text);
+	}
+
+	// Formats the whole file, whatever is selected (Clean Up).
+	public void formatAll() {
+		int caret = text.getCaretOffset();
+		text.setSelectionRange(caret, 0);
+		format();
+	}
+
+	// Format Element: formats the method or type around the caret. False when there is none.
+	public boolean formatElement() {
+		if(!java) {
+			return false;
+		}
+		int line = text.getLineAtOffset(text.getCaretOffset()) + 1;
+		Outline.Node best = null;
+		for(Outline.Node node : Outline.flatten(Outline.parse(text.getText()))) {
+			if(line < node.line || line > node.endLine || node.kind == Outline.Kind.FIELD || node.kind == Outline.Kind.ENUM_CONSTANT) {
+				continue;
+			}
+			if(best == null || node.depth > best.depth || node.depth == best.depth && node.endLine - node.line < best.endLine - best.line) {
+				best = node;
+			}
+		}
+		if(best == null) {
+			return false;
+		}
+		JavaFormatter.Result result = JavaFormatter.format(text.getText(), best.line - 1, best.endLine - 1);
+		replaceContentMinimal(result.text);
+		return true;
+	}
+
+	// Source > Toggle Comment / Add Block Comment / Remove Block Comment over the selected lines.
+	// Returns why nothing was done, or null when the text changed (or was already as asked).
+	public String toggleComment() {
+		return commentEdit(0);
+	}
+
+	public String addBlockComment() {
+		return commentEdit(1);
+	}
+
+	public String removeBlockComment() {
+		return commentEdit(2);
+	}
+
+	private String commentEdit(int mode) {
+		String content = text.getText();
+		Point sel = text.getSelection();
+		String changed = mode == 0 ? CommentLines.toggle(content, sel.x, sel.y) : mode == 1 ? CommentLines.addBlock(content, sel.x, sel.y) : CommentLines.removeBlock(content, sel.x, sel.y);
+		if(changed == null) {
+			return mode == 0 ? "Nothing to comment on those lines." : mode == 1 ? "The selection already contains a block comment." : "No block comment surrounds the selection.";
+		}
+		if(changed.equals(content)) {
+			return null;
+		}
+		int[] range = CommentLines.lines(content, sel.x, sel.y);
+		replaceContentMinimal(changed);
+		int first = Math.min(range[0], text.getLineCount() - 1);
+		int last = Math.min(range[1], text.getLineCount() - 1);
+		text.setSelection(text.getOffsetAtLine(first), text.getOffsetAtLine(last) + text.getLine(last).length());
+		return null;
 	}
 
 	// Converts the indentation of the selected lines, or of the whole file, to tabs or to 4-column spaces.

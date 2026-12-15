@@ -37,7 +37,7 @@ public class Occurrences {
 	}
 
 	// null if the identifier does not resolve to a declaration
-	static List<int[]> semantic(JavaAnalyzer.Result r, String name, int offset, int length) {
+	public static List<int[]> semantic(JavaAnalyzer.Result r, String name, int offset, int length) {
 		Element target = Navigator.elementAt(r, offset);
 		if(target == null && length > 1) {
 			target = Navigator.elementAt(r, offset + 1);
@@ -162,7 +162,7 @@ public class Occurrences {
 	}
 
 	// every whole word equal to the name that is real code (not in a string or comment)
-	static List<int[]> textual(String text, String name) {
+	public static List<int[]> textual(String text, String name) {
 		List<int[]> list = new ArrayList<int[]>();
 		boolean[] code = CodeMask.flags(text);
 		int i = text.indexOf(name);

@@ -14,11 +14,11 @@ public class SourceChange {
 		this.error = error;
 	}
 
-	static SourceChange of(String text, int selectStart, int selectLength) {
+	public static SourceChange of(String text, int selectStart, int selectLength) {
 		return new SourceChange(text, selectStart, selectLength, null);
 	}
 
-	static SourceChange refused(String why) {
+	public static SourceChange refused(String why) {
 		return new SourceChange(null, 0, 0, why);
 	}
 }

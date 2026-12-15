@@ -138,7 +138,9 @@ public class Automation {
 			command(shot);
 			finish.run();
 		} else if(action.equals("declaration") || action.equals("implementation") || action.equals("local") || action.equals("staticimport")
-			|| action.equals("format") || action.equals("organize")) {
+			|| action.equals("format") || action.equals("organize") || action.equals("togglecomment") || action.equals("sortmembers")
+			|| action.equals("inline") || action.equals("elementcomment") || action.equals("encapsulate") || action.equals("extractmethod") || action.equals("surround")
+			|| action.equals("generalize") || action.equals("convertanon") || action.equals("movetype") || action.equals("externalize")) {
 			// once the project has been analyzed
 			display.timerExec(4000, () -> {
 				editorAction(action);
@@ -193,6 +195,28 @@ public class Automation {
 			window.format(tab);
 		} else if(action.equals("organize")) {
 			window.importActions().organize(tab);
+		} else if(action.equals("togglecomment")) {
+			window.sourceActions().toggleComment(tab);
+		} else if(action.equals("sortmembers")) {
+			window.sourceActions().sortMembers(tab);
+		} else if(action.equals("inline")) {
+			window.refactorActions().inline(tab);
+		} else if(action.equals("elementcomment")) {
+			window.sourceActions().elementComment(tab);
+		} else if(action.equals("encapsulate")) {
+			window.refactorActions().encapsulateField(tab);
+		} else if(action.equals("extractmethod")) {
+			window.refactorActions().extractMethod(tab);
+		} else if(action.equals("surround")) {
+			window.sourceActions().surroundWith(tab);
+		} else if(action.equals("generalize")) {
+			window.refactorActions().generalizeDeclaredType(tab);
+		} else if(action.equals("convertanon")) {
+			window.refactorActions().convertAnonymousClass(tab);
+		} else if(action.equals("movetype")) {
+			window.refactorActions().moveTypeToNewFile(tab);
+		} else if(action.equals("externalize")) {
+			window.sourceActions().externalizeStrings(tab);
 		}
 	}
 

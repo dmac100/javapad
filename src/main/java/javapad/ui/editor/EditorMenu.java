@@ -10,8 +10,9 @@ import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
 
 // The editor's right-click menu: the core editing, navigation and import
-// items, then the items features contribute (their main-group items here,
-// each named group as a cascade, the Git one among them).
+// items, the Source and Refactor cascades (as in Eclipse), then the items
+// features contribute (their main-group items here, each named group as a
+// cascade, the Git one among them).
 public class EditorMenu {
 	private final Ide w;
 
@@ -77,8 +78,27 @@ public class EditorMenu {
 		});
 	}
 
+	private final List<MenuItem> cascades = new ArrayList<MenuItem>();
+
+	// A Source or Refactor cascade in the editor menu; its items are Java-only like the flat ones were.
+	Menu cascade(Menu parent, String title, List<MenuItem> javaItems) {
+		MenuItem item = new MenuItem(parent, SWT.CASCADE);
+		item.setText(title);
+		Menu menu = new Menu(parent);
+		item.setMenu(menu);
+		cascades.add(item);
+		return menu;
+	}
+
+	MenuItem sourceItem(Menu menu, List<MenuItem> javaItems, String text, Runnable action) {
+		MenuItem item = contextItem(menu, text, action);
+		javaItems.add(item);
+		return item;
+	}
+
 	// The editor's right-click menu: editing, navigation and import features with their shortcuts.
 	public void attach(EditorTab tab) {
+		cascades.clear();
 		StyledText t = tab.editor.getControl();
 		Menu old = t.getMenu();
 		if(old != null) {
@@ -101,13 +121,54 @@ public class EditorMenu {
 		new MenuItem(menu, SWT.SEPARATOR);
 		javaItems.add(contextItem(menu, "Content Assist\tCtrl+Space", () -> tab.editor.triggerCompletion(true)));
 		javaItems.add(contextItem(menu, "Quick Fix\tCtrl+1", () -> w.importActions().quickFix(tab)));
-		javaItems.add(contextItem(menu, "Add Import\tCtrl+Shift+M", () -> w.importActions().addImport(tab)));
-		javaItems.add(contextItem(menu, "Format\tCtrl+Shift+F", () -> w.format(tab)));
-		javaItems.add(contextItem(menu, "Organize Imports\tCtrl+Shift+O", () -> w.importActions().organize(tab)));
 		new MenuItem(menu, SWT.SEPARATOR);
-		javaItems.add(contextItem(menu, "Assign Selection to Local Variable\tShift+Ctrl+L", () -> w.refactorActions().assignToLocal(tab)));
-		javaItems.add(contextItem(menu, "Add Static Import\tCtrl+Alt+M", () -> w.refactorActions().addStaticImport(tab)));
-		javaItems.add(contextItem(menu, "Rename\tShift+Alt+R", () -> w.refactorActions().rename(tab)));
+		Menu source = cascade(menu, "Source", javaItems);
+		sourceItem(source, javaItems, "Toggle Comment\tCtrl+/", () -> w.sourceActions().toggleComment(tab));
+		sourceItem(source, javaItems, "Add Block Comment\tCtrl+Shift+/", () -> w.sourceActions().addBlockComment(tab));
+		sourceItem(source, javaItems, "Remove Block Comment\tCtrl+Shift+\\", () -> w.sourceActions().removeBlockComment(tab));
+		sourceItem(source, javaItems, "Generate Element Comment\tAlt+Shift+J", () -> w.sourceActions().elementComment(tab));
+		new MenuItem(source, SWT.SEPARATOR);
+		sourceItem(source, javaItems, "Shift Right", () -> w.sourceActions().shiftRight(tab));
+		sourceItem(source, javaItems, "Shift Left", () -> w.sourceActions().shiftLeft(tab));
+		sourceItem(source, javaItems, "Correct Indentation\tCtrl+I", () -> w.sourceActions().correctIndentation(tab));
+		sourceItem(source, javaItems, "Format\tCtrl+Shift+F", () -> w.format(tab));
+		sourceItem(source, javaItems, "Format Element", () -> w.sourceActions().formatElement(tab));
+		new MenuItem(source, SWT.SEPARATOR);
+		sourceItem(source, javaItems, "Add Import\tCtrl+Shift+M", () -> w.importActions().addImport(tab));
+		sourceItem(source, javaItems, "Organize Imports\tCtrl+Shift+O", () -> w.importActions().organize(tab));
+		sourceItem(source, javaItems, "Sort Members", () -> w.sourceActions().sortMembers(tab));
+		sourceItem(source, javaItems, "Clean Up", () -> w.sourceActions().cleanUp(tab));
+		new MenuItem(source, SWT.SEPARATOR);
+		sourceItem(source, javaItems, "Generate Getters and Setters...", () -> w.sourceActions().generateGettersAndSetters(tab));
+		sourceItem(source, javaItems, "Generate Constructor using Fields...", () -> w.sourceActions().generateConstructorUsingFields(tab));
+		sourceItem(source, javaItems, "Add Constructor from Superclass...", () -> w.sourceActions().addConstructorFromSuperclass(tab));
+		sourceItem(source, javaItems, "Override/Implement Methods...", () -> w.sourceActions().overrideMethods(tab));
+		sourceItem(source, javaItems, "Generate Delegate Methods...", () -> w.sourceActions().delegateMethods(tab));
+		sourceItem(source, javaItems, "Generate hashCode() and equals()...", () -> w.sourceActions().generateHashCodeAndEquals(tab));
+		sourceItem(source, javaItems, "Generate toString()...", () -> w.sourceActions().generateToString(tab));
+		new MenuItem(source, SWT.SEPARATOR);
+		sourceItem(source, javaItems, "Surround With...\tAlt+Shift+Z", () -> w.sourceActions().surroundWith(tab));
+		sourceItem(source, javaItems, "Externalize Strings...", () -> w.sourceActions().externalizeStrings(tab));
+		sourceItem(source, javaItems, "Find Broken Externalized Strings", () -> w.sourceActions().findBrokenExternalizedStrings(tab));
+		Menu refactor = cascade(menu, "Refactor", javaItems);
+		sourceItem(refactor, javaItems, "Rename\tAlt+Shift+R", () -> w.refactorActions().rename(tab));
+		sourceItem(refactor, javaItems, "Extract Local Variable\tShift+Ctrl+L", () -> w.refactorActions().assignToLocal(tab));
+		sourceItem(refactor, javaItems, "Extract Method...\tAlt+Shift+M", () -> w.refactorActions().extractMethod(tab));
+		sourceItem(refactor, javaItems, "Extract Constant...", () -> w.refactorActions().extractConstant(tab));
+		sourceItem(refactor, javaItems, "Inline Local Variable\tAlt+Shift+I", () -> w.refactorActions().inline(tab));
+		sourceItem(refactor, javaItems, "Convert Local Variable to Field", () -> w.refactorActions().convertToField(tab));
+		sourceItem(refactor, javaItems, "Encapsulate Field", () -> w.refactorActions().encapsulateField(tab));
+		sourceItem(refactor, javaItems, "Introduce Parameter...", () -> w.refactorActions().introduceParameter(tab));
+		sourceItem(refactor, javaItems, "Pull Up...", () -> w.refactorActions().pullUp(tab));
+		sourceItem(refactor, javaItems, "Push Down...", () -> w.refactorActions().pushDown(tab));
+		sourceItem(refactor, javaItems, "Extract Superclass...", () -> w.refactorActions().extractSuperclass(tab));
+		sourceItem(refactor, javaItems, "Extract Interface...", () -> w.refactorActions().extractInterface(tab));
+		sourceItem(refactor, javaItems, "Extract Class...", () -> w.refactorActions().extractClass(tab));
+		sourceItem(refactor, javaItems, "Generalize Declared Type...", () -> w.refactorActions().generalizeDeclaredType(tab));
+		sourceItem(refactor, javaItems, "Convert Anonymous Class to Nested...", () -> w.refactorActions().convertAnonymousClass(tab));
+		sourceItem(refactor, javaItems, "Move Type to New File", () -> w.refactorActions().moveTypeToNewFile(tab));
+		new MenuItem(refactor, SWT.SEPARATOR);
+		sourceItem(refactor, javaItems, "Add Static Import\tCtrl+Alt+M", () -> w.refactorActions().addStaticImport(tab));
 		new MenuItem(menu, SWT.SEPARATOR);
 		// the features' items for this part of the menu, in their order
 		List<EditorMenuItem> contributed = new ArrayList<EditorMenuItem>();
@@ -149,6 +210,9 @@ public class EditorMenu {
 			copy.setEnabled(t.getSelectionCount() > 0);
 			for(MenuItem item : javaItems) {
 				item.setEnabled(java && !tab.isLibrary());
+			}
+			for(MenuItem cascade : cascades) {
+				cascade.setEnabled(java && !tab.isLibrary());
 			}
 		});
 	}

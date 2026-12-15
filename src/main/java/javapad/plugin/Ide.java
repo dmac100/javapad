@@ -12,6 +12,7 @@ import javapad.ui.action.ImportActions;
 import javapad.ui.action.LaunchService;
 import javapad.ui.action.NavigationActions;
 import javapad.ui.action.RefactorActions;
+import javapad.ui.action.SourceActions;
 import javapad.ui.dialog.CommandDialog;
 import javapad.ui.editor.CodeAssist;
 import javapad.ui.editor.EditorTab;
@@ -74,6 +75,8 @@ public interface Ide {
 	ImportActions importActions();
 
 	RefactorActions refactorActions();
+
+	SourceActions sourceActions();
 
 	FileActions files();
 

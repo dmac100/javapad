@@ -1,5 +1,10 @@
-package javapad.lang;
+package javapad.lang.transform;
 
+
+import javapad.lang.CodeMask;
+import javapad.lang.JavaAnalyzer;
+import javapad.lang.Occurrences;
+import javapad.lang.SourceChange;
 import java.util.ArrayList;
 import java.util.List;
 import javax.lang.model.SourceVersion;

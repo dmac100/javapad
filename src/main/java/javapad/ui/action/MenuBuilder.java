@@ -27,7 +27,7 @@ import org.eclipse.swt.widgets.ToolItem;
 // Registering or unregistering a command (a feature starting or stopping)
 // adds or removes its menu and toolbar items to match.
 public class MenuBuilder {
-	private static final String[] TOP_ORDER = {"File", "Edit", "View", "Source", "Navigate", "Git", "Run"};
+	private static final String[] TOP_ORDER = {"File", "Edit", "View", "Source", "Refactor", "Navigate", "Git", "Run"};
 
 	private final Ide w;
 	private final Map<String, MenuItem> menuItems = new LinkedHashMap<String, MenuItem>();
@@ -149,9 +149,26 @@ public class MenuBuilder {
 	}
 
 	// The core commands, in their menus' order; the features' commands (Run > Profile, the Git menu, ...)
-	// are registered by their plugins and land at their order positions here.
+	// are registered by their plugins and land at their order positions here. The menus follow Eclipse's
+	// arrangement: Source holds editing and generation, Refactor the transformations of existing code.
 	private void registerCore() {
 		Consumer<CommandSpec> reg = spec -> w.commands().register(spec);
+		registerFile(reg);
+		registerEdit(reg);
+		registerView(reg);
+		registerSource(reg);
+		registerRefactor(reg);
+		registerNavigate(reg);
+		registerRun(reg);
+		w.addTreeMenuItem(new TreeMenuItem("", "Run", 10, () -> w.runSelected()));
+		w.addTreeMenuItem(new TreeMenuItem("", "New File...", 30, () -> w.files().newFile()));
+		w.addTreeMenuItem(new TreeMenuItem("", "New Folder...", 40, () -> w.files().newFolder()));
+		w.addTreeMenuItem(new TreeMenuItem("", "Rename / Move...", 50, () -> w.files().renameSelected()));
+		w.addTreeMenuItem(new TreeMenuItem("", "Delete", 60, () -> w.files().deleteSelected()));
+		w.addTreeMenuItem(new TreeMenuItem("", "Refresh", 70, () -> w.refreshAll()));
+	}
+
+	private void registerFile(Consumer<CommandSpec> reg) {
 		reg.accept(new CommandSpec("core.openProject", "Open Project...").menu("File", 10).accelerator(SWT.MOD1 | SWT.ALT | 'O').icon(Icons.Icon.FOLDER, 10).action(() -> w.chooseProject()));
 		reg.accept(new CommandSpec("core.runCommand", "Run Command...").menu("File", 20).accelerator(SWT.MOD1 | '3').action(() -> w.runCommandDialog()));
 		reg.accept(new CommandSpec("core.openFile", "Open File...").menu("File", 30).accelerator(SWT.MOD1 | SWT.SHIFT | 'R').action(() -> w.runFileDialog()));
@@ -161,7 +178,11 @@ public class MenuBuilder {
 		reg.accept(new CommandSpec("core.closeTab", "Close Tab").menu("File", 70).accelerator(SWT.MOD1 | 'W').action(() -> w.editors().closeActive()));
 		reg.accept(new CommandSpec("core.refresh", "Refresh").menu("File", 80).accelerator(SWT.F5).action(() -> w.refreshAll()));
 		reg.accept(new CommandSpec("core.exit", "Exit").menu("File", 90).action(() -> w.shell().close()));
+	}
+
+	private void registerEdit(Consumer<CommandSpec> reg) {
 		reg.accept(new CommandSpec("core.find", "Find...").menu("Edit", 10).accelerator(SWT.MOD1 | 'F').action(() -> w.find()));
+		reg.accept(new CommandSpec("core.quickFix", "Quick Fix").menu("Edit", 20).accelerator(SWT.MOD1 | '1').action(() -> w.withEditor(t -> w.importActions().quickFix(t))));
 		reg.accept(new CommandSpec("core.gotoLine", "Go to Line...").menu("Edit", 30).accelerator(SWT.MOD1 | 'L').action(() -> w.gotoLine()));
 		reg.accept(new CommandSpec("core.contentAssist", "Content Assist").menu("Edit", 40).action(() -> w.contentAssist()));
 		reg.accept(new CommandSpec("core.matchingBracket", "Go to Matching Bracket").menu("Edit", 50).accelerator(SWT.MOD1 | SWT.SHIFT | 'P').action(() -> w.goToMatchingBracket()));
@@ -169,6 +190,9 @@ public class MenuBuilder {
 		reg.accept(new CommandSpec("core.expandSelection", "Expand Selection").menu("Edit", 60).action(() -> w.withEditor(t -> t.editor.expandSelection())));
 		reg.accept(new CommandSpec("core.shrinkSelection", "Shrink Selection").menu("Edit", 70).action(() -> w.withEditor(t -> t.editor.shrinkSelection())));
 		// no commands for adding cursors above/below: the editor keys (Ctrl+Shift+Up/Down) and Ctrl+click run them
+	}
+
+	private void registerView(Consumer<CommandSpec> reg) {
 		reg.accept(new CommandSpec("core.darkMode", "Dark Mode").menu("View", 10).check(() -> w.theme().dark, on -> w.setDark(on)));
 		// no menu items: the tab strip's buttons (and Ctrl+M for the editor) run these, and the command list has them
 		reg.accept(new CommandSpec("core.maximizeEditor", "Maximize / Restore Editor").palette("View > Maximize / Restore Editor").action(() -> w.toggleEditorMaximized()));
@@ -186,17 +210,66 @@ public class MenuBuilder {
 		// rendered as the Show cascade of registered views, not a plain item
 		CommandSpec show = new CommandSpec("view.show", "Show").menu("View", 140).noPalette();
 		reg.accept(show);
-		reg.accept(new CommandSpec("core.organizeImports", "Organize Imports").menu("Source", 10).accelerator(SWT.MOD1 | SWT.SHIFT | 'O').action(() -> w.withEditor(t -> w.importActions().organize(t))));
-		reg.accept(new CommandSpec("core.format", "Format").menu("Source", 20).accelerator(SWT.MOD1 | SWT.SHIFT | 'F').action(() -> w.withEditor(t -> w.format(t))));
-		reg.accept(new CommandSpec("core.spacesToTabs", "Convert Spaces to Tabs").menu("Source", 30).action(() -> w.withEditor(t -> t.editor.convertIndent(true))));
-		reg.accept(new CommandSpec("core.tabsToSpaces", "Convert Tabs to Spaces").menu("Source", 40).action(() -> w.withEditor(t -> t.editor.convertIndent(false))));
-		reg.accept(new CommandSpec("core.endingsUnix", "Convert Line Endings to Unix (LF)").menu("Source", 50).action(() -> w.withEditor(t -> t.editor.convertLineEndings(LineEndings.UNIX))));
-		reg.accept(new CommandSpec("core.endingsWindows", "Convert Line Endings to Windows (CRLF)").menu("Source", 60).action(() -> w.withEditor(t -> t.editor.convertLineEndings(LineEndings.WINDOWS))));
-		reg.accept(new CommandSpec("core.addImport", "Add Import").menu("Source", 70).accelerator(SWT.MOD1 | SWT.SHIFT | 'M').action(() -> w.withEditor(t -> w.importActions().addImport(t))));
-		reg.accept(new CommandSpec("core.quickFix", "Quick Fix").menu("Source", 80).accelerator(SWT.MOD1 | '1').action(() -> w.withEditor(t -> w.importActions().quickFix(t))));
-		reg.accept(new CommandSpec("core.assignLocal", "Assign Selection to Local Variable").menu("Source", 90).accelerator(SWT.SHIFT | SWT.CTRL | 'L').action(() -> w.withEditor(t -> w.refactorActions().assignToLocal(t))));
-		reg.accept(new CommandSpec("core.addStaticImport", "Add Static Import").menu("Source", 100).accelerator(SWT.MOD1 | SWT.ALT | 'M').action(() -> w.withEditor(t -> w.refactorActions().addStaticImport(t))));
-		reg.accept(new CommandSpec("core.rename", "Rename").menu("Source", 110).accelerator(SWT.ALT | SWT.SHIFT | 'R').action(() -> w.withEditor(t -> w.refactorActions().rename(t))));
+	}
+
+	private void registerSource(Consumer<CommandSpec> reg) {
+		reg.accept(new CommandSpec("core.toggleComment", "Toggle Comment").menu("Source", 10).accelerator(SWT.MOD1 | '/').action(() -> w.withEditor(t -> w.sourceActions().toggleComment(t))));
+		reg.accept(new CommandSpec("core.addBlockComment", "Add Block Comment").menu("Source", 20).accelerator(SWT.MOD1 | SWT.SHIFT | '/').action(() -> w.withEditor(t -> w.sourceActions().addBlockComment(t))));
+		reg.accept(new CommandSpec("core.removeBlockComment", "Remove Block Comment").menu("Source", 30).accelerator(SWT.MOD1 | SWT.SHIFT | '\\').action(() -> w.withEditor(t -> w.sourceActions().removeBlockComment(t))));
+		reg.accept(new CommandSpec("core.elementComment", "Generate Element Comment").menu("Source", 40).accelerator(SWT.ALT | SWT.SHIFT | 'J').action(() -> w.withEditor(t -> w.sourceActions().elementComment(t))));
+		reg.accept(CommandSpec.separator("core.sourceSeparator1", "Source", 50));
+		reg.accept(new CommandSpec("core.shiftRight", "Shift Right").menu("Source", 60).action(() -> w.withEditor(t -> w.sourceActions().shiftRight(t))));
+		reg.accept(new CommandSpec("core.shiftLeft", "Shift Left").menu("Source", 70).action(() -> w.withEditor(t -> w.sourceActions().shiftLeft(t))));
+		reg.accept(new CommandSpec("core.correctIndentation", "Correct Indentation").menu("Source", 80).accelerator(SWT.MOD1 | 'I').action(() -> w.withEditor(t -> w.sourceActions().correctIndentation(t))));
+		reg.accept(new CommandSpec("core.format", "Format").menu("Source", 90).accelerator(SWT.MOD1 | SWT.SHIFT | 'F').action(() -> w.withEditor(t -> w.format(t))));
+		reg.accept(new CommandSpec("core.formatElement", "Format Element").menu("Source", 100).action(() -> w.withEditor(t -> w.sourceActions().formatElement(t))));
+		reg.accept(CommandSpec.separator("core.sourceSeparator2", "Source", 110));
+		reg.accept(new CommandSpec("core.addImport", "Add Import").menu("Source", 120).accelerator(SWT.MOD1 | SWT.SHIFT | 'M').action(() -> w.withEditor(t -> w.importActions().addImport(t))));
+		reg.accept(new CommandSpec("core.organizeImports", "Organize Imports").menu("Source", 130).accelerator(SWT.MOD1 | SWT.SHIFT | 'O').action(() -> w.withEditor(t -> w.importActions().organize(t))));
+		reg.accept(new CommandSpec("core.sortMembers", "Sort Members").menu("Source", 140).action(() -> w.withEditor(t -> w.sourceActions().sortMembers(t))));
+		reg.accept(new CommandSpec("core.cleanUp", "Clean Up").menu("Source", 150).action(() -> w.withEditor(t -> w.sourceActions().cleanUp(t))));
+		reg.accept(CommandSpec.separator("core.sourceSeparator3", "Source", 160));
+		reg.accept(new CommandSpec("core.generateGettersSetters", "Generate Getters and Setters...").menu("Source", 170).action(() -> w.withEditor(t -> w.sourceActions().generateGettersAndSetters(t))));
+		reg.accept(new CommandSpec("core.generateConstructorFields", "Generate Constructor using Fields...").menu("Source", 180).action(() -> w.withEditor(t -> w.sourceActions().generateConstructorUsingFields(t))));
+		reg.accept(new CommandSpec("core.addConstructorSuper", "Add Constructor from Superclass...").menu("Source", 190).action(() -> w.withEditor(t -> w.sourceActions().addConstructorFromSuperclass(t))));
+		reg.accept(new CommandSpec("core.overrideMethods", "Override/Implement Methods...").menu("Source", 200).action(() -> w.withEditor(t -> w.sourceActions().overrideMethods(t))));
+		reg.accept(new CommandSpec("core.generateDelegates", "Generate Delegate Methods...").menu("Source", 210).action(() -> w.withEditor(t -> w.sourceActions().delegateMethods(t))));
+		reg.accept(new CommandSpec("core.generateHashEquals", "Generate hashCode() and equals()...").menu("Source", 220).action(() -> w.withEditor(t -> w.sourceActions().generateHashCodeAndEquals(t))));
+		reg.accept(new CommandSpec("core.generateToString", "Generate toString()...").menu("Source", 230).action(() -> w.withEditor(t -> w.sourceActions().generateToString(t))));
+		reg.accept(CommandSpec.separator("core.sourceSeparator4", "Source", 240));
+		reg.accept(new CommandSpec("core.surroundWith", "Surround With...").menu("Source", 250).accelerator(SWT.ALT | SWT.SHIFT | 'Z').action(() -> w.withEditor(t -> w.sourceActions().surroundWith(t))));
+		reg.accept(new CommandSpec("core.externalizeStrings", "Externalize Strings...").menu("Source", 252).action(() -> w.withEditor(t -> w.sourceActions().externalizeStrings(t))));
+		reg.accept(new CommandSpec("core.findBrokenStrings", "Find Broken Externalized Strings").menu("Source", 254).action(() -> w.withEditor(t -> w.sourceActions().findBrokenExternalizedStrings(t))));
+		reg.accept(CommandSpec.separator("core.sourceSeparator5", "Source", 260));
+		reg.accept(new CommandSpec("core.spacesToTabs", "Convert Spaces to Tabs").menu("Source", 270).action(() -> w.withEditor(t -> t.editor.convertIndent(true))));
+		reg.accept(new CommandSpec("core.tabsToSpaces", "Convert Tabs to Spaces").menu("Source", 280).action(() -> w.withEditor(t -> t.editor.convertIndent(false))));
+		reg.accept(new CommandSpec("core.endingsUnix", "Convert Line Endings to Unix (LF)").menu("Source", 290).action(() -> w.withEditor(t -> t.editor.convertLineEndings(LineEndings.UNIX))));
+		reg.accept(new CommandSpec("core.endingsWindows", "Convert Line Endings to Windows (CRLF)").menu("Source", 300).action(() -> w.withEditor(t -> t.editor.convertLineEndings(LineEndings.WINDOWS))));
+	}
+
+	private void registerRefactor(Consumer<CommandSpec> reg) {
+		reg.accept(new CommandSpec("core.rename", "Rename").menu("Refactor", 10).accelerator(SWT.ALT | SWT.SHIFT | 'R').action(() -> w.withEditor(t -> w.refactorActions().rename(t))));
+		reg.accept(new CommandSpec("core.assignLocal", "Extract Local Variable").menu("Refactor", 20).accelerator(SWT.SHIFT | SWT.CTRL | 'L').action(() -> w.withEditor(t -> w.refactorActions().assignToLocal(t))));
+		reg.accept(new CommandSpec("core.extractMethod", "Extract Method...").menu("Refactor", 30).accelerator(SWT.ALT | SWT.SHIFT | 'M').action(() -> w.withEditor(t -> w.refactorActions().extractMethod(t))));
+		reg.accept(new CommandSpec("core.extractConstant", "Extract Constant...").menu("Refactor", 40).action(() -> w.withEditor(t -> w.refactorActions().extractConstant(t))));
+		reg.accept(new CommandSpec("core.inline", "Inline Local Variable").menu("Refactor", 50).accelerator(SWT.ALT | SWT.SHIFT | 'I').action(() -> w.withEditor(t -> w.refactorActions().inline(t))));
+		reg.accept(new CommandSpec("core.convertToField", "Convert Local Variable to Field").menu("Refactor", 60).action(() -> w.withEditor(t -> w.refactorActions().convertToField(t))));
+		reg.accept(new CommandSpec("core.encapsulateField", "Encapsulate Field").menu("Refactor", 70).action(() -> w.withEditor(t -> w.refactorActions().encapsulateField(t))));
+		reg.accept(new CommandSpec("core.introduceParameter", "Introduce Parameter...").menu("Refactor", 80).action(() -> w.withEditor(t -> w.refactorActions().introduceParameter(t))));
+		reg.accept(CommandSpec.separator("core.refactorSeparator", "Refactor", 85));
+		reg.accept(new CommandSpec("core.addStaticImport", "Add Static Import").menu("Refactor", 90).accelerator(SWT.MOD1 | SWT.ALT | 'M').action(() -> w.withEditor(t -> w.refactorActions().addStaticImport(t))));
+		reg.accept(CommandSpec.separator("core.refactorSeparator2", "Refactor", 95));
+		reg.accept(new CommandSpec("core.pullUp", "Pull Up...").menu("Refactor", 100).action(() -> w.withEditor(t -> w.refactorActions().pullUp(t))));
+		reg.accept(new CommandSpec("core.pushDown", "Push Down...").menu("Refactor", 110).action(() -> w.withEditor(t -> w.refactorActions().pushDown(t))));
+		reg.accept(new CommandSpec("core.extractSuperclass", "Extract Superclass...").menu("Refactor", 120).action(() -> w.withEditor(t -> w.refactorActions().extractSuperclass(t))));
+		reg.accept(new CommandSpec("core.extractInterface", "Extract Interface...").menu("Refactor", 130).action(() -> w.withEditor(t -> w.refactorActions().extractInterface(t))));
+		reg.accept(new CommandSpec("core.extractClass", "Extract Class...").menu("Refactor", 140).action(() -> w.withEditor(t -> w.refactorActions().extractClass(t))));
+		reg.accept(new CommandSpec("core.generalizeType", "Generalize Declared Type...").menu("Refactor", 150).action(() -> w.withEditor(t -> w.refactorActions().generalizeDeclaredType(t))));
+		reg.accept(new CommandSpec("core.convertAnonymous", "Convert Anonymous Class to Nested...").menu("Refactor", 160).action(() -> w.withEditor(t -> w.refactorActions().convertAnonymousClass(t))));
+		reg.accept(new CommandSpec("core.moveType", "Move Type to New File").menu("Refactor", 170).action(() -> w.withEditor(t -> w.refactorActions().moveTypeToNewFile(t))));
+	}
+
+	private void registerNavigate(Consumer<CommandSpec> reg) {
 		reg.accept(new CommandSpec("core.showInSidebar", "Show Current File in Sidebar").menu("Navigate", 10).accelerator(SWT.MOD1 | SWT.ALT | 'W').icon(Icons.Icon.SIDEBAR, 30).action(() -> w.showInSidebar()));
 		reg.accept(new CommandSpec("core.gotoMethod", "Go to Method in File...").menu("Navigate", 20).accelerator(SWT.MOD1 | 'O').action(() -> w.goToMethod()));
 		reg.accept(new CommandSpec("core.openDeclaration", "Open Declaration").menu("Navigate", 30).accelerator(SWT.F3).action(() -> w.withEditor(t -> w.navigation().openDeclaration(t, t.editor.getControl().getCaretOffset()))));
@@ -205,6 +278,9 @@ public class MenuBuilder {
 		reg.accept(new CommandSpec("core.forward", "Forward").menu("Navigate", 60).accelerator(SWT.ALT | SWT.ARROW_RIGHT).action(() -> w.navigation().forward()));
 		reg.accept(new CommandSpec("core.callHierarchy", "Call Hierarchy").menu("Navigate", 70).accelerator(SWT.MOD1 | SWT.ALT | 'H').action(() -> w.withEditor(t -> w.navigation().callHierarchy(t, t.editor.getControl().getCaretOffset()))));
 		reg.accept(new CommandSpec("core.openTest", "Open Test").menu("Navigate", 80).accelerator(SWT.MOD1 | SWT.SHIFT | 'J').action(() -> w.withEditor(t -> w.navigation().openTest(t))));
+	}
+
+	private void registerRun(Consumer<CommandSpec> reg) {
 		reg.accept(new CommandSpec("core.build", "Build").menu("Run", 10).accelerator(SWT.MOD1 | 'B').icon(Icons.Icon.BUILD, 50).action(() -> w.launch().build(null)));
 		reg.accept(new CommandSpec("core.runLast", "Run Last Launched").menu("Run", 20).accelerator(SWT.F11).action(() -> w.launch().runLast()));
 		reg.accept(new CommandSpec("core.buildAndRun", "Build and Run").menu("Run", 30).action(() -> w.launch().runActive()));
@@ -218,12 +294,6 @@ public class MenuBuilder {
 		CommandSpec toolbarSep = CommandSpec.separator("core.toolbarSeparator", null, 0);
 		toolbarSep.icon(null, 45);
 		reg.accept(toolbarSep);
-		w.addTreeMenuItem(new TreeMenuItem("", "Run", 10, () -> w.runSelected()));
-		w.addTreeMenuItem(new TreeMenuItem("", "New File...", 30, () -> w.files().newFile()));
-		w.addTreeMenuItem(new TreeMenuItem("", "New Folder...", 40, () -> w.files().newFolder()));
-		w.addTreeMenuItem(new TreeMenuItem("", "Rename / Move...", 50, () -> w.files().renameSelected()));
-		w.addTreeMenuItem(new TreeMenuItem("", "Delete", 60, () -> w.files().deleteSelected()));
-		w.addTreeMenuItem(new TreeMenuItem("", "Refresh", 70, () -> w.refreshAll()));
 	}
 
 	public void addToolItems(ToolBar bar) {
@@ -522,6 +592,10 @@ public class MenuBuilder {
 		int key = accel & ~(SWT.MOD1 | SWT.SHIFT | SWT.ALT);
 		if(key >= SWT.F1 && key <= SWT.F12) {
 			return s + "F" + (key - SWT.F1 + 1);
+		}
+		if(key == '\\') {
+			// a single backslash is read by the menu as an escape and shown as the key's name
+			return s + "\\\\";
 		}
 		return s + (char)key;
 	}

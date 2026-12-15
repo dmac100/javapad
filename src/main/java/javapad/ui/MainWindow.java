@@ -23,6 +23,7 @@ import javapad.ui.action.ImportActions;
 import javapad.ui.action.MenuBuilder;
 import javapad.ui.action.NavigationActions;
 import javapad.ui.action.RefactorActions;
+import javapad.ui.action.SourceActions;
 import javapad.ui.dialog.Prompt;
 import javapad.ui.dialog.CommandDialog;
 import javapad.ui.dialog.CommandList;
@@ -108,6 +109,7 @@ public class MainWindow implements Ide {
 	final CodeAssist assist;
 	public ImportActions importActions;
 	public RefactorActions refactorActions;
+	public SourceActions sourceActions;
 	public NavigationActions navigation;
 	private FindDialog findDialog;
 	private FindDialog consoleFindDialog;
@@ -202,7 +204,8 @@ public class MainWindow implements Ide {
 		editors.setWindowControls(controls(EDITOR));
 		launch = new LaunchService(display, shell, editors, console, problemsPane, assist, bottomTabs, consoleTab, problemsTab, () -> currentFile(), () -> refreshSources(), m -> error(m));
 		importActions = new ImportActions(shell, assist, () -> project);
-		refactorActions = new RefactorActions(shell, assist);
+		refactorActions = new RefactorActions(shell, assist, loc -> open(loc), () -> refreshTrees());
+		sourceActions = new SourceActions(shell, assist, importActions, loc -> open(loc));
 		gitPlugin = new GitPlugin();
 		plugins = new PluginManager(List.of(new CallHierarchyPlugin(), new ProfilerPlugin(), new SearchPlugin(), new DebuggerPlugin(), new JUnitPlugin(), new TerminalPlugin(), gitPlugin, new ChatPlugin()), m -> error(m));
 		automation = new Automation(this);
@@ -983,6 +986,10 @@ public class MainWindow implements Ide {
 
 	public RefactorActions refactorActions() {
 		return refactorActions;
+	}
+
+	public SourceActions sourceActions() {
+		return sourceActions;
 	}
 
 	public FileActions files() {
