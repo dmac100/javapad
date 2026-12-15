@@ -1,6 +1,8 @@
 package javapad.lang;
 
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 
 public class Names {
 	// How well a typed prefix matches a name: lower is better, -1 means no match.
@@ -27,6 +29,98 @@ public class Names {
 
 	public static boolean matches(String prefix, String name) {
 		return score(prefix, name) >= 0;
+	}
+
+	// The parts of the name a typed prefix matched, as {start, end} ranges to emphasize: the prefix itself
+	// for a prefix match, the word initials for an initials match (neighbours merged into one range, as
+	// in "URL"), or the tightest group of matching letters found in order. Empty when nothing matches.
+	public static List<int[]> matchRanges(String prefix, String name) {
+		List<int[]> ranges = new ArrayList<int[]>();
+		if(prefix.isEmpty() || name.isEmpty()) {
+			return ranges;
+		}
+		if(startsWith(prefix, name)) {
+			ranges.add(new int[] {0, Math.min(prefix.length(), name.length())});
+			return ranges;
+		}
+		if(prefix.length() >= 2) {
+			List<Integer> at = new ArrayList<Integer>();
+			StringBuilder initials = new StringBuilder();
+			for(int i = 0; i < name.length(); i++) {
+				char c = name.charAt(i);
+				if(i == 0 || Character.isUpperCase(c) || name.charAt(i - 1) == '_') {
+					at.add(i);
+					initials.append(c);
+				}
+			}
+			if(startsWith(prefix, initials.toString())) {
+				for(int i = 0; i < prefix.length(); i++) {
+					addRange(ranges, at.get(i), at.get(i) + 1);
+				}
+				return ranges;
+			}
+		}
+		int[] best = bestSubsequence(prefix, name);
+		if(best != null) {
+			for(int pos : best) {
+				addRange(ranges, pos, pos + 1);
+			}
+		}
+		return ranges;
+	}
+
+	static void addRange(List<int[]> ranges, int start, int end) {
+		if(!ranges.isEmpty() && start <= ranges.get(ranges.size() - 1)[1]) {
+			int[] last = ranges.get(ranges.size() - 1);
+			last[1] = Math.max(last[1], end);
+			return;
+		}
+		ranges.add(new int[] {start, end});
+	}
+
+	// The tightest set of positions matching the prefix in order: smallest span first, then the most
+	// neighbouring pairs, so a match that can be read as one group is shown as one group.
+	static int[] bestSubsequence(String prefix, String name) {
+		int[] best = null;
+		int bestSpan = Integer.MAX_VALUE;
+		int bestNeighbours = -1;
+		for(int start = 0; start < name.length(); start++) {
+			if(!sameLetter(prefix.charAt(0), name.charAt(start))) {
+				continue;
+			}
+			int[] positions = new int[prefix.length()];
+			int at = start;
+			int neighbours = 0;
+			boolean complete = true;
+			for(int i = 0; i < prefix.length(); i++) {
+				int found = -1;
+				for(int j = at; j < name.length(); j++) {
+					if(sameLetter(prefix.charAt(i), name.charAt(j))) {
+						found = j;
+						break;
+					}
+				}
+				if(found < 0) {
+					complete = false;
+					break;
+				}
+				positions[i] = found;
+				if(i > 0 && found == positions[i - 1] + 1) {
+					neighbours++;
+				}
+				at = found + 1;
+			}
+			if(!complete) {
+				continue;
+			}
+			int span = positions[positions.length - 1] - positions[0];
+			if(span < bestSpan || span == bestSpan && neighbours > bestNeighbours) {
+				best = positions;
+				bestSpan = span;
+				bestNeighbours = neighbours;
+			}
+		}
+		return best;
 	}
 
 	// The order the proposal list uses: kinds first, then the best matches, then by name.

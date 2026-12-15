@@ -5,6 +5,8 @@ import javapad.lang.Outline;
 import java.util.ArrayList;
 import java.util.List;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Font;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
@@ -12,6 +14,9 @@ import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.Table;
+import org.eclipse.swt.widgets.TableColumn;
+import org.eclipse.swt.widgets.TableItem;
 import org.eclipse.swt.widgets.Text;
 
 // Ctrl+O: type part of a method's name to pick one from the current file, like Eclipse's quick outline.
@@ -22,7 +27,9 @@ public class QuickOutlineDialog {
 	private final String title;
 	private Shell shell;
 	private Text text;
-	private org.eclipse.swt.widgets.List list;
+	private Table list;
+	private Font boldFont;
+	private String query = "";
 	private List<Outline.Node> shown = new ArrayList<Outline.Node>();
 	private Outline.Node result;
 
@@ -53,7 +60,18 @@ public class QuickOutlineDialog {
 		Point size = shell.getSize();
 		shell.setLocation(b.x + (b.width - size.x) / 2, b.y + (b.height - size.y) / 3);
 		text = new Text(shell, SWT.BORDER);
-		list = new org.eclipse.swt.widgets.List(shell, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
+		list = new Table(shell, SWT.BORDER | SWT.FULL_SELECTION | SWT.V_SCROLL | SWT.H_SCROLL);
+		list.setHeaderVisible(false);
+		list.setLinesVisible(false);
+		new TableColumn(list, SWT.NONE);
+		boldFont = MatchDrawing.boldVariant(list.getFont());
+		shell.addListener(SWT.Dispose, e -> {
+			if(boldFont != null && !boldFont.isDisposed()) {
+				boldFont.dispose();
+			}
+		});
+		list.addListener(SWT.MeasureItem, e -> measure(e));
+		list.addListener(SWT.PaintItem, e -> paint(e));
 		text.setLayoutData(new GridData(SWT.FILL, SWT.NONE, true, false));
 		list.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 		list.addListener(SWT.DefaultSelection, e -> accept());
@@ -131,14 +149,42 @@ public class QuickOutlineDialog {
 	}
 
 	void refresh() {
-		shown = Outline.search(methods, text.getText(), 300);
-		List<String> labels = new ArrayList<String>();
-		for(Outline.Node node : shown) {
-			labels.add(Outline.label(node, true));
+		query = text.getText();
+		shown = Outline.search(methods, query, 300);
+		list.removeAll();
+		for(int i = 0; i < shown.size(); i++) {
+			// the items carry no text: the labels are painted (with their matches bold) from the nodes
+			new TableItem(list, SWT.NONE);
 		}
-		list.setItems(labels.toArray(new String[0]));
+		list.getColumn(0).pack();
 		if(list.getItemCount() > 0) {
 			list.select(0);
 		}
+	}
+
+	// The matched parts of each label are drawn bold, in groups where the typed words touched.
+	void measure(Event e) {
+		int index = list.indexOf((TableItem)e.item);
+		if(index < 0 || index >= shown.size()) {
+			return;
+		}
+		String label = Outline.label(shown.get(index), true);
+		e.width = MatchDrawing.width(e.gc, list.getFont(), boldFont, label, CommandList.highlights(query, label)) + 8;
+	}
+
+	void paint(Event e) {
+		int index = list.indexOf((TableItem)e.item);
+		if(index < 0 || index >= shown.size()) {
+			return;
+		}
+		String label = Outline.label(shown.get(index), true);
+		boolean selected = (e.detail & SWT.SELECTED) != 0;
+		GC gc = e.gc;
+		gc.setFont(list.getFont());
+		int y = e.y + Math.max(0, (e.height - gc.getFontMetrics().getHeight()) / 2);
+		if(selected) {
+			gc.setForeground(list.getDisplay().getSystemColor(SWT.COLOR_LIST_SELECTION_TEXT));
+		}
+		MatchDrawing.draw(gc, list.getFont(), boldFont, label, CommandList.highlights(query, label), e.x + 3, y);
 	}
 }

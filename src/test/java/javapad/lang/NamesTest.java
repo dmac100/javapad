@@ -52,6 +52,37 @@ public class NamesTest {
 	}
 
 	@Test
+	public void matchRangesKeepMatchesTogether() {
+		assertEquals("0-3", ranges(Names.matchRanges("get", "getWindow")));
+		assertEquals("0-1,3-4", ranges(Names.matchRanges("gw", "getWindow")));
+		assertEquals("0-1,4-5,11-12", ranges(Names.matchRanges("npe", "NullPointerException")));
+		assertEquals("0-3", ranges(Names.matchRanges("url", "URLReader")));
+		// a contiguous occurrence is preferred over a scattered one
+		assertEquals("3-6", ranges(Names.matchRanges("win", "getWindow")));
+		assertEquals("1-3", ranges(Names.matchRanges("ab", "aab")));
+		assertEquals("0-2,3-6", ranges(Names.matchRanges("sewor", "setWord")));
+		// one group only, the first tightest: not every occurrence scattered through the name
+		assertEquals("1-2", ranges(Names.matchRanges("a", "banana")));
+		assertEquals("", ranges(Names.matchRanges("xyz", "getWindow")));
+		assertEquals("", ranges(Names.matchRanges("", "getWindow")));
+		// every range the matcher reports really matches, and every match reports ranges
+		for(String prefix : new String[] {"s", "se", "set", "swd", "word", "getwindow"}) {
+			assertEquals(prefix, Names.matches(prefix, "setWord"), !Names.matchRanges(prefix, "setWord").isEmpty());
+		}
+	}
+
+	static String ranges(List<int[]> ranges) {
+		StringBuilder sb = new StringBuilder();
+		for(int[] range : ranges) {
+			if(sb.length() > 0) {
+				sb.append(',');
+			}
+			sb.append(range[0]).append('-').append(range[1]);
+		}
+		return sb.toString();
+	}
+
+	@Test
 	public void exactPrefixesComeBeforePartialMatches() {
 		List<Proposal> list = new ArrayList<Proposal>();
 		list.add(new Proposal(Proposal.METHOD, "aab", "aab", "", "aab", null, false, 10));

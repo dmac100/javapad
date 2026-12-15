@@ -140,7 +140,7 @@ public class Automation {
 		} else if(action.equals("declaration") || action.equals("implementation") || action.equals("local") || action.equals("staticimport")
 			|| action.equals("format") || action.equals("organize") || action.equals("togglecomment") || action.equals("sortmembers")
 			|| action.equals("inline") || action.equals("elementcomment") || action.equals("encapsulate") || action.equals("extractmethod") || action.equals("surround")
-			|| action.equals("generalize") || action.equals("convertanon") || action.equals("movetype") || action.equals("externalize")) {
+			|| action.equals("generalize") || action.equals("convertanon") || action.equals("movetype") || action.equals("externalize") || action.equals("completion")) {
 			// once the project has been analyzed
 			display.timerExec(4000, () -> {
 				editorAction(action);
@@ -217,6 +217,8 @@ public class Automation {
 			window.refactorActions().moveTypeToNewFile(tab);
 		} else if(action.equals("externalize")) {
 			window.sourceActions().externalizeStrings(tab);
+		} else if(action.equals("completion")) {
+			tab.editor.triggerCompletion(true);
 		}
 	}
 

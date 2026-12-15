@@ -1,6 +1,7 @@
 package javapad.ui.editor;
 
 import javapad.ui.Theme;
+import javapad.ui.dialog.MatchDrawing;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,8 +12,12 @@ import javapad.lang.Proposal;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.events.VerifyEvent;
+import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.Font;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableColumn;
 import org.eclipse.swt.widgets.TableItem;
@@ -25,6 +30,8 @@ public class CompletionPopup {
 	private final Theme theme;
 	private final Consumer<Proposal> acceptor;
 	private Table table;
+	private Font boldFont;
+	private String currentPrefix = "";
 	private List<Proposal> all = new ArrayList<Proposal>();
 	private List<Proposal> shown = new ArrayList<Proposal>();
 	private int wordStart;
@@ -69,6 +76,10 @@ public class CompletionPopup {
 		}
 		// the editor font may have changed since the list was made
 		table.setFont(theme.font);
+		if(boldFont != null && !boldFont.isDisposed()) {
+			boldFont.dispose();
+		}
+		boldFont = MatchDrawing.boldVariant(theme.font);
 		fill();
 		place();
 		table.setVisible(true);
@@ -97,6 +108,7 @@ public class CompletionPopup {
 		if(prefix == null) {
 			return false;
 		}
+		currentPrefix = prefix;
 		shown = new ArrayList<Proposal>();
 		for(Proposal p : all) {
 			if(Names.matches(prefix, p.name)) {
@@ -117,8 +129,89 @@ public class CompletionPopup {
 		table.setFont(theme.font);
 		new TableColumn(table, SWT.NONE);
 		new TableColumn(table, SWT.NONE);
+		boldFont = MatchDrawing.boldVariant(theme.font);
+		table.addListener(SWT.MeasureItem, e -> measure(e));
+		table.addListener(SWT.PaintItem, e -> paint(e));
 		table.addListener(SWT.MouseDoubleClick, e -> acceptSelected());
 		table.addListener(SWT.MouseUp, e -> text.setFocus());
+	}
+
+	// The matched parts of the proposal name are drawn bold, in groups (see Names.matchRanges).
+	void measure(Event e) {
+		int index = table.indexOf((TableItem)e.item);
+		if(index < 0 || index >= shown.size()) {
+			return;
+		}
+		Proposal p = shown.get(index);
+		if(e.index == 1) {
+			e.gc.setFont(table.getFont());
+			e.width = e.gc.textExtent(p.detail == null ? "" : p.detail).x + 8;
+			return;
+		}
+		if(boldFont == null) {
+			return;
+		}
+		String kind = p.kindLetter() + "  ";
+		e.width = MatchDrawing.width(e.gc, table.getFont(), boldFont, kind + p.label, shifted(p, kind.length())) + 8;
+	}
+
+	void paint(Event e) {
+		int index = table.indexOf((TableItem)e.item);
+		if(index < 0 || index >= shown.size() || boldFont == null) {
+			return;
+		}
+		Proposal p = shown.get(index);
+		boolean selected = (e.detail & SWT.SELECTED) != 0;
+		GC gc = e.gc;
+		gc.setFont(table.getFont());
+		int y = e.y + Math.max(0, (e.height - gc.getFontMetrics().getHeight()) / 2);
+		if(e.index == 0) {
+			Color base = kindColor(p);
+			gc.setForeground(base);
+			String kind = p.kindLetter() + "  ";
+			gc.drawText(kind, e.x + 3, y, true);
+			int x = e.x + 3 + gc.textExtent(kind).x;
+			gc.setForeground(selected ? table.getDisplay().getSystemColor(SWT.COLOR_LIST_SELECTION_TEXT) : base);
+			MatchDrawing.draw(gc, table.getFont(), boldFont, p.label, rangesFor(p), x, y);
+		} else if(e.index == 1) {
+			gc.setForeground(selected ? table.getDisplay().getSystemColor(SWT.COLOR_LIST_SELECTION_TEXT) : theme.gutter);
+			gc.drawText(p.detail == null ? "" : p.detail, e.x + 3, y, true);
+		}
+	}
+
+	Color kindColor(Proposal p) {
+		if(p.kind == Proposal.LOCAL) {
+			return theme.pass;
+		}
+		if(p.kind == Proposal.KEYWORD) {
+			return theme.keyword;
+		}
+		if(p.kind == Proposal.TYPE) {
+			return theme.type;
+		}
+		return theme.foreground;
+	}
+
+	// The matched ranges within the proposal's label (its name may be only part of the label).
+	List<int[]> rangesFor(Proposal p) {
+		List<int[]> ranges = Names.matchRanges(currentPrefix, p.name);
+		int at = p.label.indexOf(p.name);
+		if(at < 0) {
+			return new ArrayList<int[]>();
+		}
+		List<int[]> shifted = new ArrayList<int[]>();
+		for(int[] range : ranges) {
+			shifted.add(new int[] {range[0] + at, range[1] + at});
+		}
+		return shifted;
+	}
+
+	List<int[]> shifted(Proposal p, int by) {
+		List<int[]> shifted = new ArrayList<int[]>();
+		for(int[] range : rangesFor(p)) {
+			shifted.add(new int[] {range[0] + by, range[1] + by});
+		}
+		return shifted;
 	}
 
 	void fill() {
@@ -126,17 +219,9 @@ public class CompletionPopup {
 		table.setForeground(theme.foreground);
 		table.setRedraw(false);
 		table.removeAll();
-		for(Proposal p : shown) {
-			TableItem item = new TableItem(table, SWT.NONE);
-			item.setText(new String[] {p.kindLetter() + "  " + p.label, p.detail});
-			item.setForeground(1, theme.gutter);
-			if(p.kind == Proposal.LOCAL) {
-				item.setForeground(0, theme.pass);
-			} else if(p.kind == Proposal.KEYWORD) {
-				item.setForeground(0, theme.keyword);
-			} else if(p.kind == Proposal.TYPE) {
-				item.setForeground(0, theme.type);
-			}
+		// the items carry no text: both columns are painted from the proposals (matches bold in column 0)
+		for(int i = 0; i < shown.size(); i++) {
+			new TableItem(table, SWT.NONE);
 		}
 		table.getColumn(0).pack();
 		table.getColumn(1).pack();
@@ -168,6 +253,10 @@ public class CompletionPopup {
 	}
 
 	public void dispose() {
+		if(boldFont != null && !boldFont.isDisposed()) {
+			boldFont.dispose();
+			boldFont = null;
+		}
 		if(table != null && !table.isDisposed()) {
 			table.dispose();
 		}
