@@ -245,6 +245,9 @@ public class DebugPane {
 		out.setEnabled(stopped);
 		// there must be a caller to drop to
 		drop.setEnabled(stopped && frames != null && frames.size() > 1);
+		// Stop is live only while a session exists: stopped here, or running before the first stop
+		// (when the pane has no debugger yet and running() enables it instead)
+		stop.setEnabled(stopped || debugger != null);
 	}
 
 	// Selecting a frame shows its variables and opens its file.
