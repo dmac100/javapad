@@ -32,7 +32,7 @@ public class GitPlugin extends FeaturePlugin {
 		git = new GitActions(ide);
 		history = new HistoryPane(ide.bottomParent(), ide.theme(), ide, git);
 		git.setHistory(history);
-		track(ide.registerBottomView("history", "History", history.getControl(), true, 120, null));
+		track(ide.registerBottomView("history", "History", history.getControl(), true, 120, null, Icons.Icon.HISTORY));
 		java.util.function.BiConsumer<String, Runnable> palette = (label, action) -> track(ide.commands().registerPalette(label, action));
 		GitMenu mainMenu = new GitMenu(ide, git, palette);
 		track(ide.addMenuContribution("Git", mainMenu));

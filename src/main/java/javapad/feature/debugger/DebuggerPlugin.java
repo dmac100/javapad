@@ -28,7 +28,7 @@ public class DebuggerPlugin extends FeaturePlugin {
 		pane.setClasspath(() -> ide.project() == null ? "" : ide.project().classpathString());
 		pane.setCompleter((file, text, offset, done) -> ide.assist().complete(file, text, offset, done));
 		pane.setActions(controller::resumeDebug, controller::stepInto, controller::stepOver, controller::stepOut, controller::dropToFrame, () -> ide.launch().stop());
-		track(ide.registerBottomView("debug", "Debug", pane.getControl(), false, 60, null));
+		track(ide.registerBottomView("debug", "Debug", pane.getControl(), false, 60, null, Icons.Icon.BUG));
 		track(ide.commands().register(new CommandSpec("debug.run", "Debug").menu("Run", 80).accelerator(SWT.F9).icon(Icons.Icon.DEBUG, 70).action(controller::debugActive)));
 		track(ide.commands().register(new CommandSpec("debug.toggleBreakpoint", "Toggle Breakpoint").menu("Run", 170).accelerator(SWT.MOD1 | SWT.SHIFT | 'B').action(controller::toggleBreakpoint)));
 		track(ide.commands().register(new CommandSpec("debug.clearBreakpoints", "Remove All Breakpoints").menu("Run", 180).action(controller::clearBreakpoints)));

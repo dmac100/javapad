@@ -1,5 +1,6 @@
 package javapad.ui.pane;
 
+import javapad.ui.Icons;
 import javapad.ui.Theme;
 import javapad.ui.editor.EditorTabs;
 import javapad.ui.editor.ProblemMarks;
@@ -9,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -31,6 +33,7 @@ import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.graphics.RGB;
@@ -56,6 +59,8 @@ public class ProjectTree {
 	// the files with errors and every folder above them, as real paths
 	private Set<File> withErrors = new HashSet<File>();
 	private final Map<File, File> realPaths = new HashMap<File, File>();
+	// the icons of the items, one image per kind, made on first use
+	private final Map<Icons.Icon, Image> icons = new EnumMap<Icons.Icon, Image>(Icons.Icon.class);
 
 	public ProjectTree(Composite parent, boolean sourcesOnly) {
 		this.sourcesOnly = sourcesOnly;
@@ -67,7 +72,13 @@ public class ProjectTree {
 			paintConflict(e);
 		});
 		tree.addListener(SWT.Expand, e -> fill((TreeItem)e.item));
-		tree.addListener(SWT.Dispose, e -> disposeColor());
+		tree.addListener(SWT.Dispose, e -> {
+			disposeColor();
+			for(Image image : icons.values()) {
+				image.dispose();
+			}
+			icons.clear();
+		});
 		tree.addListener(SWT.DefaultSelection, e -> {
 			if(tree.getSelectionCount() != 1) {
 				return;
@@ -185,6 +196,14 @@ public class ProjectTree {
 		return name + "  " + info();
 	}
 
+	// Where an item's text starts: getBounds(0) starts at its icon, so anything drawn over the text (the
+	// coloured names below, the branch, the marks) must start here instead, or it covers the icon and
+	// lands over the toolkit's own drawing of the text. The text bounds start at the first glyph's ink,
+	// a couple of pixels right of where drawString puts the origin, hence the -2.
+	static int textLeft(TreeItem item) {
+		return item.getTextBounds(0).x - 2;
+	}
+
 	// the branch and arrows are drawn over the plain text in one colour of their own
 	// With a paint listener on the tree the toolkit ignores the colour of an item, so the name of a coloured item (untracked, modified) is drawn here.
 	void paintName(Event e) {
@@ -202,11 +221,12 @@ public class ProjectTree {
 			name = name.substring(0, name.indexOf("  "));
 		}
 		Rectangle b = item.getBounds(0);
+		int x = textLeft(item);
 		Point extent = e.gc.stringExtent(name);
 		e.gc.setBackground(theme.sidebar);
-		e.gc.fillRectangle(b.x, b.y, extent.x + 2, b.height);
+		e.gc.fillRectangle(x, b.y, extent.x + 2, b.height);
 		e.gc.setForeground(color);
-		e.gc.drawString(name, b.x, b.y + (b.height - extent.y) / 2, true);
+		e.gc.drawString(name, x, b.y + (b.height - extent.y) / 2, true);
 	}
 
 	void paintBranch(Event e) {
@@ -226,7 +246,7 @@ public class ProjectTree {
 		String info = text.substring(gap + 2);
 		GC gc = e.gc;
 		Rectangle b = item.getBounds(0);
-		int x = b.x + gc.stringExtent(name + "  ").x;
+		int x = textLeft(item) + gc.stringExtent(name + "  ").x;
 		boolean selected = (e.detail & SWT.SELECTED) != 0;
 		gc.setBackground(selected ? tree.getDisplay().getSystemColor(SWT.COLOR_LIST_SELECTION) : theme.sidebar);
 		gc.fillRectangle(x, b.y, gc.stringExtent(info).x + 2, b.height);
@@ -269,7 +289,7 @@ public class ProjectTree {
 		}
 		Rectangle b = item.getBounds(0);
 		int size = Math.max(7, Math.min(9, b.height - 8));
-		int x = b.x + e.gc.stringExtent(item.getText()).x + 6;
+		int x = textLeft(item) + e.gc.stringExtent(item.getText()).x + 6;
 		ProblemMarks.drawError(e.gc, theme, x, b.y + (b.height - size) / 2, size);
 	}
 
@@ -290,7 +310,7 @@ public class ProjectTree {
 		}
 		Rectangle b = item.getBounds(0);
 		int size = Math.max(7, Math.min(9, b.height - 8));
-		int x = b.x + e.gc.stringExtent(item.getText()).x + 6;
+		int x = textLeft(item) + e.gc.stringExtent(item.getText()).x + 6;
 		if(!withErrors.isEmpty() && withErrors.contains(realPath((File)item.getData()))) {
 			x += size + 4;
 		}
@@ -352,6 +372,25 @@ public class ProjectTree {
 			grey.dispose();
 			grey = null;
 		}
+	}
+
+	// The icon of a file: the project itself, a source folder, a package (a folder inside a source folder),
+	// another folder, a Java source file, or any other file.
+	static Icons.Icon kindFor(EclipseProject project, File f) {
+		if(project != null && project.root.equals(f)) {
+			return Icons.Icon.PROJECT;
+		}
+		if(f.isDirectory()) {
+			if(project != null && project.sourceFolders.contains(f)) {
+				return Icons.Icon.SOURCE_FOLDER;
+			}
+			return project != null && project.isSource(f) ? Icons.Icon.PACKAGE : Icons.Icon.FOLDER;
+		}
+		return f.getName().endsWith(".java") ? Icons.Icon.JAVA_FILE : Icons.Icon.FILE;
+	}
+
+	Image iconFor(File f) {
+		return icons.computeIfAbsent(kindFor(project, f), kind -> Icons.create(tree.getDisplay(), kind, Icons.SMALL));
 	}
 
 	public Tree getControl() {
@@ -568,6 +607,7 @@ public class ProjectTree {
 				TreeItem top = new TreeItem(tree, SWT.NONE);
 				top.setText(label(src, src.equals(project.root) ? project.name : project.relative(src)));
 				top.setData(src);
+				top.setImage(iconFor(src));
 				top.setForeground(colorFor(src));
 				fill(top);
 				top.setExpanded(true);
@@ -577,6 +617,7 @@ public class ProjectTree {
 		TreeItem root = new TreeItem(tree, SWT.NONE);
 		root.setText(label(project.root, project.name));
 		root.setData(project.root);
+		root.setImage(iconFor(project.root));
 		root.setForeground(colorFor(project.root));
 		fill(root);
 		root.setExpanded(true);
@@ -639,6 +680,7 @@ public class ProjectTree {
 			TreeItem child = new TreeItem(item, SWT.NONE);
 			child.setText(f.getName());
 			child.setData(f);
+			child.setImage(iconFor(f));
 			child.setForeground(colorFor(f));
 			if(f.isDirectory()) {
 				new TreeItem(child, SWT.NONE).setData(new File("."));

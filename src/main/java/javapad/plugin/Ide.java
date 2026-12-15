@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import javapad.feature.git.engine.GitStatus;
 import javapad.model.EclipseProject;
+import javapad.ui.Icons;
 import javapad.ui.Theme;
 import javapad.ui.action.Automation;
 import javapad.ui.action.FileActions;
@@ -132,7 +133,17 @@ public interface Ide {
 	// Registers a bottom view; closing the handle removes the tab and disposes the control.
 	ViewHandle registerBottomView(String id, String title, Control control, boolean open, int showOrder, Runnable onShow);
 
+	// As registerBottomView, with an icon for the tab; null for none.
+	default ViewHandle registerBottomView(String id, String title, Control control, boolean open, int showOrder, Runnable onShow, Icons.Icon icon) {
+		return registerBottomView(id, title, control, open, showOrder, onShow);
+	}
+
 	ViewHandle registerSideView(String id, String title, Control control, int showOrder);
+
+	// As registerSideView, with an icon for the tab; null for none.
+	default ViewHandle registerSideView(String id, String title, Control control, int showOrder, Icons.Icon icon) {
+		return registerSideView(id, title, control, showOrder);
+	}
 
 	List<ViewEntry> views();
 

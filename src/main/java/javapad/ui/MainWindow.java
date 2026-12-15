@@ -163,9 +163,9 @@ public class MainWindow implements Ide {
 		sourceTree = new ProjectTree(left, true);
 		outlinePane = new OutlinePane(left, theme);
 		sideTabs = new SideTabs(left, shell);
-		projectTab = sideTabs.add("Project", projectTree.getControl());
-		sourceTab = sideTabs.add("Sources", sourceTree.getControl());
-		outlineTab = sideTabs.add("Outline", outlinePane.getControl());
+		projectTab = sideTabs.add("Project", projectTree.getControl(), Icons.Icon.PROJECT);
+		sourceTab = sideTabs.add("Sources", sourceTree.getControl(), Icons.Icon.PACKAGE);
+		outlineTab = sideTabs.add("Outline", outlinePane.getControl(), Icons.Icon.OUTLINE);
 		projectTab.select();
 		vertical = new SashForm(horizontal, SWT.VERTICAL);
 		editors = new EditorTabs(vertical, theme);
@@ -181,8 +181,8 @@ public class MainWindow implements Ide {
 		console = new ConsolePane(bottom, theme);
 		problemsPane = new ProblemsPane(bottom);
 		bottomTabs = new BottomTabs(bottom, shell);
-		problemsTab = registerBottomView("problems", "Problems", problemsPane.getControl(), true, 40, null).bottomTab();
-		consoleTab = registerBottomView("console", "Console", console.getControl(), true, 50, null).bottomTab();
+		problemsTab = registerBottomView("problems", "Problems", problemsPane.getControl(), true, 40, null, Icons.Icon.PROBLEMS).bottomTab();
+		consoleTab = registerBottomView("console", "Console", console.getControl(), true, 50, null, Icons.Icon.CONSOLE).bottomTab();
 		left.addListener(SWT.Selection, e -> {
 			if(sideTabs.selected() == outlineTab) {
 				outlinePane.refresh();
@@ -1063,7 +1063,11 @@ public class MainWindow implements Ide {
 	}
 
 	public ViewHandle registerBottomView(String id, String title, Control control, boolean open, int showOrder, Runnable onShow) {
-		BottomTabs.Tab tab = bottomTabs.add(id, title, control, open);
+		return registerBottomView(id, title, control, open, showOrder, onShow, null);
+	}
+
+	public ViewHandle registerBottomView(String id, String title, Control control, boolean open, int showOrder, Runnable onShow, Icons.Icon icon) {
+		BottomTabs.Tab tab = bottomTabs.add(id, title, control, open, icon);
 		ViewEntry entry = new ViewEntry(id, title, false, showOrder, onShow, control);
 		entry.bottomTab = tab;
 		viewEntries.add(entry);
@@ -1092,7 +1096,11 @@ public class MainWindow implements Ide {
 	}
 
 	public ViewHandle registerSideView(String id, String title, Control control, int showOrder) {
-		SideTabs.Tab tab = sideTabs.add(title, control);
+		return registerSideView(id, title, control, showOrder, null);
+	}
+
+	public ViewHandle registerSideView(String id, String title, Control control, int showOrder, Icons.Icon icon) {
+		SideTabs.Tab tab = sideTabs.add(title, control, icon);
 		ViewEntry entry = new ViewEntry(id, title, true, showOrder, null, control);
 		entry.sideTab = tab;
 		viewEntries.add(entry);

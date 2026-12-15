@@ -23,7 +23,7 @@ public class JUnitPlugin extends FeaturePlugin {
 
 	protected void startPlugin(Ide ide) {
 		pane = new JUnitPane(ide.sideParent(), ide.theme());
-		ViewHandle view = track(ide.registerSideView("junit", "JUnit", pane.getControl(), 80));
+		ViewHandle view = track(ide.registerSideView("junit", "JUnit", pane.getControl(), 80, Icons.Icon.TESTS));
 		controller = new JUnitController(ide, pane, view.sideTab());
 		pane.setOpener(ide::openLine);
 		pane.setRunner(specs -> controller.runSpecs(specs));

@@ -1,5 +1,6 @@
 package javapad.ui.pane;
 
+import javapad.ui.Icons;
 import javapad.ui.editor.TabDrag;
 
 import java.util.ArrayList;
@@ -9,6 +10,7 @@ import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabFolder2Adapter;
 import org.eclipse.swt.custom.CTabFolderEvent;
 import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Shell;
 
@@ -22,13 +24,40 @@ public class BottomTabs implements TabDrag.Host {
 		public final String name;
 		public final Control control;
 		public String text;
+		// the tab's icon, made into an image on first use and disposed when the tab goes for good
+		public Icons.Icon icon;
+		public Image image;
 		// null while the tab is closed
 		public CTabItem item;
 
 		public Tab(String name, String text, Control control) {
+			this(name, text, control, null);
+		}
+
+		public Tab(String name, String text, Control control, Icons.Icon icon) {
 			this.name = name;
 			this.text = text;
 			this.control = control;
+			this.icon = icon;
+		}
+
+		public void setIcon(Icons.Icon icon) {
+			this.icon = icon;
+			if(image != null && !image.isDisposed()) {
+				image.dispose();
+				image = null;
+			}
+			if(item != null && !item.isDisposed()) {
+				item.setImage(image());
+			}
+		}
+
+		// the tab's icon at tab size, or null when it has none
+		Image image() {
+			if(image == null && icon != null) {
+				image = Icons.create(control.getDisplay(), icon, Icons.SMALL);
+			}
+			return image;
 		}
 	}
 
@@ -45,11 +74,22 @@ public class BottomTabs implements TabDrag.Host {
 				}
 			}
 		});
+		folder.addListener(SWT.Dispose, e -> {
+			for(Tab t : tabs) {
+				if(t.image != null && !t.image.isDisposed()) {
+					t.image.dispose();
+				}
+			}
+		});
 	}
 
 	// Adds a tab after the existing ones, open or closed.
 	public Tab add(String name, String text, Control control, boolean open) {
-		Tab tab = new Tab(name, text, control);
+		return add(name, text, control, open, null);
+	}
+
+	public Tab add(String name, String text, Control control, boolean open, Icons.Icon icon) {
+		Tab tab = new Tab(name, text, control, icon);
 		tabs.add(tab);
 		if(open) {
 			open(tab);
@@ -102,6 +142,7 @@ public class BottomTabs implements TabDrag.Host {
 		}
 		tab.item = new CTabItem(folder, SWT.CLOSE, index);
 		tab.item.setText(tab.text);
+		tab.item.setImage(tab.image());
 		tab.item.setControl(tab.control);
 	}
 
@@ -140,6 +181,7 @@ public class BottomTabs implements TabDrag.Host {
 		item.dispose();
 		tab.item = new CTabItem(folder, SWT.CLOSE, at);
 		tab.item.setText(tab.text);
+		tab.item.setImage(tab.image());
 		tab.item.setControl(tab.control);
 		if(selected) {
 			folder.setSelection(tab.item);
@@ -159,6 +201,10 @@ public class BottomTabs implements TabDrag.Host {
 		}
 	}
 
+	public void setIcon(Tab tab, Icons.Icon icon) {
+		tab.setIcon(icon);
+	}
+
 	// Takes a tab out for good (its feature was disabled); the caller disposes the control.
 	public void remove(Tab tab) {
 		tabs.remove(tab);
@@ -166,5 +212,9 @@ public class BottomTabs implements TabDrag.Host {
 			tab.item.dispose();
 		}
 		tab.item = null;
+		if(tab.image != null && !tab.image.isDisposed()) {
+			tab.image.dispose();
+			tab.image = null;
+		}
 	}
 }

@@ -2,6 +2,7 @@ package javapad.feature.terminal;
 
 import javapad.plugin.FeaturePlugin;
 import javapad.plugin.Ide;
+import javapad.ui.Icons;
 
 // The terminal feature: a bottom view with the login shell on a
 // pseudo-terminal. While it has the keyboard the menu accelerators are off,
@@ -16,7 +17,7 @@ public class TerminalPlugin extends FeaturePlugin {
 	protected void startPlugin(Ide ide) {
 		pane = new TerminalPane(ide.bottomParent(), ide.theme());
 		pane.setFocusListener(focus -> ide.setAcceleratorsEnabled(!focus));
-		track(ide.registerBottomView("terminal", "Terminal", pane.getControl(), true, 110, pane::ensureStarted));
+		track(ide.registerBottomView("terminal", "Terminal", pane.getControl(), true, 110, pane::ensureStarted, Icons.Icon.TERMINAL));
 		track(ide.onBottomSelection(id -> {
 			if(id.equals("terminal")) {
 				pane.ensureStarted();

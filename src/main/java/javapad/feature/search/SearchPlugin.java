@@ -11,6 +11,7 @@ import javapad.model.GitIgnore;
 import javapad.plugin.CommandSpec;
 import javapad.plugin.FeaturePlugin;
 import javapad.plugin.Ide;
+import javapad.ui.Icons;
 import javapad.ui.dialog.FindInFilesDialog;
 import javapad.ui.editor.EditorTab;
 import org.eclipse.swt.SWT;
@@ -34,7 +35,7 @@ public class SearchPlugin extends FeaturePlugin {
 		pane = new SearchPane(ide.bottomParent(), ide.theme());
 		pane.setOpener((f, line, column, length) -> ide.openMatch(f, line, column, length));
 		pane.setOnStop(() -> stopSearch.run());
-		track(ide.registerBottomView("search", "Search", pane.getControl(), false, 100, null));
+		track(ide.registerBottomView("search", "Search", pane.getControl(), false, 100, null, Icons.Icon.SEARCH));
 		track(ide.commands().register(new CommandSpec("search.findInFiles", "Find in Files...").menu("Edit", 20).accelerator(SWT.MOD1 | SWT.SHIFT | 'H').action(this::findInFiles)));
 		track(ide.onProjectLoaded(p -> pane.setProject(p)));
 		track(ide.onRestyle(pane::restyle));
