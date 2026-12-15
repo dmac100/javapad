@@ -18,6 +18,7 @@ import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.ScrollBar;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableColumn;
 import org.eclipse.swt.widgets.TableItem;
@@ -236,13 +237,29 @@ public class CompletionPopup {
 		int rowHeight = table.getItemHeight();
 		int rows = Math.min(shown.size(), ROWS);
 		Rectangle area = text.getClientArea();
-		int width = Math.min(Math.max(table.getColumn(0).getWidth() + table.getColumn(1).getWidth() + 28, 280), Math.max(280, area.width - 8));
+		// Between the borders the name column is sized first and the detail column (the secondary
+		// text) takes what is left, so the list fits the editor width instead of overflowing into a
+		// bottom scrollbar over the last row. The vertical bar is only reserved when the list scrolls.
+		int bar = shown.size() > rows && table.getVerticalBar() != null ? Math.max(table.getVerticalBar().getSize().x, 12) : 0;
+		int chrome = 2 * table.getBorderWidth() + bar + 2;
+		int name = table.getColumn(0).getWidth();
+		int detail = table.getColumn(1).getWidth();
+		int width = Math.min(name + detail + chrome, Math.max(1, area.width - 8));
+		int content = Math.max(0, width - chrome);
+		table.getColumn(0).setWidth(Math.min(name, content));
+		table.getColumn(1).setWidth(Math.max(0, content - Math.min(name, content)));
 		int height = rows * rowHeight + 6;
+		// Only when even the name alone does not fit is a bottom scrollbar unavoidable; give it a strip of its own.
+		ScrollBar hbar = table.getHorizontalBar();
+		if(name > content && hbar != null) {
+			height += Math.max(hbar.getSize().y, 12);
+		}
 		int x = Math.max(0, Math.min(location.x, area.width - width));
 		int y = location.y + lineHeight;
 		if(y + height > area.height && location.y - height >= 0) {
 			y = location.y - height;
 		}
+		y = Math.max(0, Math.min(y, Math.max(0, area.height - height)));
 		table.setBounds(x, y, width, height);
 	}
 
