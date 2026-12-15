@@ -34,12 +34,11 @@ import org.eclipse.swt.events.VerifyEvent;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
 
-// A chat with Claude Code or OpenCode running in the multipass virtual machine "claude"; a dropdown chooses which one answers.
+// A chat with Claude Code or OpenCode running in the multipass virtual machine named in the chat preferences
+// ("claude" until changed there); a dropdown chooses which one answers.
 // One text holds the whole conversation: your prompts (typed on the last line, sent with Enter) and the answers, in different colours.
 // Each prompt is sent, with the path of the project, to the chosen AI in the machine.
 public class ChatPane {
-	static final String MACHINE = "claude";
-	static final String COMMAND = "multipass";
 	static final String PROMPT = "> ";
 	static final int DOT_MILLIS = 400;
 	static final int KIND_PROMPT = 0;
@@ -48,23 +47,21 @@ public class ChatPane {
 	static final int KIND_NOTE = 3;
 	static final int KIND_BOLD = 4;
 	static final int KIND_THOUGHT = 5;
-	static final String OPENCODE = "~/.opencode/bin/opencode";
-	static final String CLAUDE_SHELL = "cd \"$1\" 2>/dev/null; shift; exec claude \"$@\"";
-	static final String OPENCODE_SHELL = "cd \"$1\" 2>/dev/null; shift; "
-		+ "if [ -x \"$HOME/.opencode/bin/opencode\" ]; then exec \"$HOME/.opencode/bin/opencode\" run \"$@\"; fi; "
-		+ "echo 'opencode is not installed at " + OPENCODE + " in the " + MACHINE + " VM' >&2; exit 127";
 
 	private final Composite panel;
 	private final Composite header;
 	private final Label aiLabel;
 	private final Combo aiChoice;
 	private final Button stop;
+	private final Button preferences;
 	private final StyledText text;
 	private final Theme theme;
 	private final Display display;
 	private EclipseProject project;
 	private Consumer<Boolean> waitingHook;
 	private Assistant assistant = Assistant.CLAUDE;
+	// the VM and commands the AIs run with, as saved in the preferences; replaced (not edited) when they change, so a request under way keeps the ones it started with
+	private ChatSettings settings;
 	// each AI keeps its own session, so switching the dropdown does not mix their contexts
 	private final Map<Assistant, Chat> chats = new EnumMap<Assistant, Chat>(Assistant.class);
 	// the running request, and a number that tells its output from that of an earlier one
@@ -102,20 +99,22 @@ public class ChatPane {
 	public ChatPane(Composite parent, Theme theme) {
 		this.theme = theme;
 		this.display = parent.getDisplay();
+		settings = ChatSettings.loadPreference();
+		assistant = settings.assistant;
 		for(Assistant a : Assistant.values()) {
 			chats.put(a, new Chat());
 		}
 		panel = new Composite(parent, SWT.NONE);
 		panel.setLayout(new GridLayout(1, false));
 		header = new Composite(panel, SWT.NONE);
-		header.setLayout(new GridLayout(3, false));
+		header.setLayout(new GridLayout(4, false));
 		header.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
 		aiLabel = new Label(header, SWT.NONE);
 		aiLabel.setText("AI:");
 		aiLabel.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false));
 		aiChoice = new Combo(header, SWT.DROP_DOWN | SWT.READ_ONLY);
 		aiChoice.setItems(new String[] {Assistant.CLAUDE.label, Assistant.OPENCODE.label});
-		aiChoice.select(0);
+		aiChoice.select(assistant.ordinal());
 		aiChoice.setToolTipText("AI to send prompts to");
 		aiChoice.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false));
 		aiChoice.addListener(SWT.Selection, e -> choose(aiChoice.getText()));
@@ -125,6 +124,11 @@ public class ChatPane {
 		stop.setEnabled(false);
 		stop.addListener(SWT.Selection, e -> stopPressed());
 		stop.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false));
+		preferences = new Button(header, SWT.PUSH);
+		preferences.setText("Preferences...");
+		preferences.setToolTipText("Configure the Multipass VM and the chat AIs");
+		preferences.addListener(SWT.Selection, e -> showPreferences());
+		preferences.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false));
 		text = new StyledText(panel, SWT.V_SCROLL | SWT.WRAP);
 		text.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 		text.setFont(theme.font);
@@ -137,14 +141,47 @@ public class ChatPane {
 		newPrompt();
 	}
 
-	// switching AI starts a new session for it, but keeps what is already in the chat and any prompt being typed
+	// switching AI starts a new session for it, but keeps what is already in the chat and any prompt being typed;
+	// the choice is remembered as the default AI for the next time the chat opens
 	void choose(String label) {
 		Assistant selected = Assistant.withLabel(label);
 		if(selected == assistant || waiting) {
 			return;
 		}
 		assistant = selected;
-		note("Chatting with " + selected.label + " (" + selected.cli + " in " + MACHINE + ")");
+		settings.assistant = selected;
+		settings.savePreference();
+		note("Chatting with " + selected.label + " (" + selected.cli + " in " + settings.machine + ")");
+	}
+
+	// the Preferences button (and the menu and command entries): asks for new settings and, unless cancelled, applies them
+	public void showPreferences() {
+		if(waiting || text.isDisposed()) {
+			return;
+		}
+		ChatSettings next = new ChatPreferencesDialog(text.getShell()).open(settings);
+		if(next != null) {
+			applyPreferences(next);
+		}
+	}
+
+	// takes the settings from the preferences dialog: saves them, starts new conversations when the VM or the
+	// commands in it changed (the old sessions live in the old VM), and follows the new default AI
+	void applyPreferences(ChatSettings next) {
+		boolean reconnect = !settings.sameConnection(next);
+		boolean switched = assistant != next.assistant;
+		settings = next;
+		settings.savePreference();
+		if(reconnect) {
+			for(Assistant a : Assistant.values()) {
+				newSession(a);
+			}
+		}
+		assistant = next.assistant;
+		aiChoice.select(assistant.ordinal());
+		if(reconnect || switched) {
+			note("Chatting with " + assistant.label + " (" + assistant.cli + " in " + settings.machine + ")");
+		}
 	}
 
 	// a line about the chat itself, after whatever was typed, which becomes history
@@ -166,11 +203,14 @@ public class ChatPane {
 		MenuItem paste = item(menu, "Paste", () -> text.paste());
 		new MenuItem(menu, SWT.SEPARATOR);
 		MenuItem stop = item(menu, "Stop", () -> cancel());
+		MenuItem preferences = item(menu, "Preferences...", () -> showPreferences());
+		new MenuItem(menu, SWT.SEPARATOR);
 		item(menu, "Clear", () -> clear());
 		menu.addListener(SWT.Show, e -> {
 			copy.setEnabled(text.getSelectionCount() > 0);
 			paste.setEnabled(!waiting);
 			stop.setEnabled(waiting);
+			preferences.setEnabled(!waiting);
 		});
 		return menu;
 	}
@@ -272,24 +312,31 @@ public class ChatPane {
 
 	// what runs in the machine: it goes to the project folder if the machine has it at the same path, then starts the chosen AI; the prompt is read from stdin
 	// Claude is given a session id for its first prompt and resumes it afterwards. OpenCode chooses its own id, which is read from the stream and used with --session later.
+	// The overloads without settings use the defaults, as the chat did before the settings could be changed.
 	static List<String> command(String path, String sessionId, boolean resume) {
-		return command(path, sessionId, resume, Assistant.CLAUDE);
+		return command(path, sessionId, resume, Assistant.CLAUDE, new ChatSettings());
 	}
 
 	static List<String> command(String path, String sessionId, boolean resume, Assistant ai) {
+		return command(path, sessionId, resume, ai, new ChatSettings());
+	}
+
+	static List<String> command(String path, String sessionId, boolean resume, Assistant ai, ChatSettings settings) {
 		List<String> c = new ArrayList<String>();
-		c.add(COMMAND);
+		c.add(settings.command);
 		c.add("exec");
-		c.add(MACHINE);
+		c.add(settings.machine);
 		c.add("--");
 		c.add("bash");
 		c.add("-lc");
-		c.add(ai == Assistant.OPENCODE ? OPENCODE_SHELL : CLAUDE_SHELL);
+		c.add(ai == Assistant.OPENCODE ? opencodeShell(settings) : claudeShell(settings));
 		// the first argument after -lc's command is $0, so the path is $1
 		c.add("chat-pane");
 		c.add(path);
 		if(ai == Assistant.OPENCODE) {
-			c.add("--auto");
+			if(settings.opencodeAuto) {
+				c.add("--auto");
+			}
 			// the lines of JSON tell what OpenCode does while it works, not only its last words
 			c.add("--format");
 			c.add("json");
@@ -300,7 +347,7 @@ public class ChatPane {
 		} else {
 			c.add("-p");
 			c.add("--permission-mode");
-			c.add("auto");
+			c.add(settings.permissionMode);
 			c.add("--output-format");
 			c.add("stream-json");
 			c.add("--verbose");
@@ -308,6 +355,24 @@ public class ChatPane {
 			c.add(sessionId);
 		}
 		return c;
+	}
+
+	// the shell in the VM that starts Claude Code from the project folder
+	static String claudeShell(ChatSettings settings) {
+		return "cd \"$1\" 2>/dev/null; shift; exec " + settings.claudeCommand + " \"$@\"";
+	}
+
+	// the shell in the VM that starts OpenCode from the project folder: a command with a path in it is used only when
+	// it is there (with a word saying where it was expected), a plain name is looked up on the VM's PATH
+	static String opencodeShell(ChatSettings settings) {
+		String command = settings.opencodeCommand;
+		if(!command.contains("/")) {
+			return "cd \"$1\" 2>/dev/null; shift; exec " + command + " run \"$@\"";
+		}
+		String shown = command.startsWith("~/") ? "$HOME/" + command.substring(2) : command;
+		return "cd \"$1\" 2>/dev/null; shift; "
+			+ "if [ -x \"" + shown + "\" ]; then exec \"" + shown + "\" run \"$@\"; fi; "
+			+ "echo 'opencode is not installed at " + command + " in the " + settings.machine + " VM' >&2; exit 127";
 	}
 
 	// the prompt to send for what was typed: without the white space around it (any space character counts, the no-break space too), so empty when there is nothing to send
@@ -354,7 +419,8 @@ public class ChatPane {
 		answered = false;
 		errorShown = false;
 		setWaiting(true);
-		Thread t = new Thread(() -> talk(id, path, session, message(path, prompt), resume, ai), "chat-pane");
+		ChatSettings used = settings;
+		Thread t = new Thread(() -> talk(id, path, session, message(path, prompt), resume, ai, used), "chat-pane");
 		t.setDaemon(true);
 		t.start();
 	}
@@ -484,13 +550,14 @@ public class ChatPane {
 		return style;
 	}
 
-	// runs on a thread: starts the process, hands it the prompt and shows what it prints
-	void talk(int id, String path, String session, String message, boolean resume, Assistant ai) {
+	// runs on a thread: starts the process, hands it the prompt and shows what it prints;
+	// used are the settings the request started with, so changing the preferences cannot change it halfway through
+	void talk(int id, String path, String session, String message, boolean resume, Assistant ai, ChatSettings used) {
 		StringBuilder errors = new StringBuilder();
 		String[] chosenSession = {null};
 		int exit = -1;
 		try {
-			ProcessBuilder pb = new ProcessBuilder(command(path, session, resume, ai));
+			ProcessBuilder pb = new ProcessBuilder(command(path, session, resume, ai, used));
 			Process p = pb.start();
 			synchronized(this) {
 				if(id != request) {
@@ -524,7 +591,7 @@ public class ChatPane {
 			exit = p.waitFor();
 			err.join(2000);
 		} catch(IOException e) {
-			errors.append(COMMAND + " could not start " + ai.cli + ": " + e.getMessage());
+			errors.append(used.command + " could not start " + ai.cli + ": " + e.getMessage());
 		} catch(InterruptedException e) {
 			Thread.currentThread().interrupt();
 		}
@@ -719,6 +786,9 @@ public class ChatPane {
 		if(!aiChoice.isDisposed()) {
 			aiChoice.setEnabled(!on);
 		}
+		if(!preferences.isDisposed()) {
+			preferences.setEnabled(!on);
+		}
 		if(!stop.isDisposed()) {
 			stop.setEnabled(on);
 		}
@@ -801,6 +871,8 @@ public class ChatPane {
 		aiChoice.setForeground(theme.foreground);
 		stop.setBackground(theme.chrome);
 		stop.setForeground(theme.foreground);
+		preferences.setBackground(theme.chrome);
+		preferences.setForeground(theme.foreground);
 		text.setFont(theme.font);
 		text.setBackground(theme.background);
 		text.setForeground(theme.foreground);

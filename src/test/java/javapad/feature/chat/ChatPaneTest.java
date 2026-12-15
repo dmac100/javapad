@@ -66,6 +66,46 @@ public class ChatPaneTest {
 	}
 
 	@Test
+	public void theCommandUsesTheConfiguredMachineAndCommands() {
+		ChatSettings s = new ChatSettings();
+		s.machine = "work";
+		s.command = "/snap/bin/multipass";
+		s.claudeCommand = "/opt/claude-code";
+		s.permissionMode = "plan";
+		List<String> c = ChatPane.command("/p", "abc", false, Assistant.CLAUDE, s);
+		assertEquals("/snap/bin/multipass", c.get(0));
+		assertEquals("exec", c.get(1));
+		assertEquals("work", c.get(2));
+		assertTrue(c.stream().anyMatch(v -> v.contains("exec /opt/claude-code \"$@\"")));
+		assertEquals("plan", c.get(c.indexOf("--permission-mode") + 1));
+	}
+
+	@Test
+	public void openCodeCanBeANameOnTheVmPathWithAutoApprovalsOff() {
+		ChatSettings s = new ChatSettings();
+		s.machine = "work";
+		s.opencodeCommand = "opencode";
+		s.opencodeAuto = false;
+		List<String> c = ChatPane.command("/p", "abc", false, Assistant.OPENCODE, s);
+		assertEquals("work", c.get(2));
+		assertTrue(c.stream().anyMatch(v -> v.contains("exec opencode run \"$@\"")));
+		assertFalse(c.stream().anyMatch(v -> v.contains("[ -x")));
+		assertFalse(c.contains("--auto"));
+		assertEquals("json", c.get(c.indexOf("--format") + 1));
+	}
+
+	@Test
+	public void aConfiguredOpenCodePathIsCheckedInTheConfiguredVm() {
+		ChatSettings s = new ChatSettings();
+		s.machine = "work";
+		s.opencodeCommand = "~/bin/opencode";
+		List<String> c = ChatPane.command("/p", "abc", false, Assistant.OPENCODE, s);
+		assertTrue(c.stream().anyMatch(v -> v.contains("if [ -x \"$HOME/bin/opencode\" ]; then exec \"$HOME/bin/opencode\" run \"$@\"; fi;")));
+		assertTrue(c.stream().anyMatch(v -> v.contains("opencode is not installed at ~/bin/opencode in the work VM")));
+		assertTrue(c.contains("--auto"));
+	}
+
+	@Test
 	public void theDropdownLabelsChooseTheAI() {
 		assertEquals(Assistant.CLAUDE, Assistant.withLabel("Claude Code"));
 		assertEquals(Assistant.OPENCODE, Assistant.withLabel("OpenCode"));
