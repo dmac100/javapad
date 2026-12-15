@@ -204,7 +204,7 @@ public class MainWindow implements Ide {
 		editors.setWindowControls(controls(EDITOR));
 		launch = new LaunchService(display, shell, editors, console, problemsPane, assist, bottomTabs, consoleTab, problemsTab, () -> currentFile(), () -> refreshSources(), m -> error(m));
 		importActions = new ImportActions(shell, assist, () -> project);
-		refactorActions = new RefactorActions(shell, assist, loc -> open(loc), () -> refreshTrees());
+		refactorActions = new RefactorActions(shell, assist, loc -> open(loc), () -> refreshTrees(), editors::tabFor);
 		sourceActions = new SourceActions(shell, assist, importActions, loc -> open(loc));
 		gitPlugin = new GitPlugin();
 		plugins = new PluginManager(List.of(new CallHierarchyPlugin(), new ProfilerPlugin(), new SearchPlugin(), new DebuggerPlugin(), new JUnitPlugin(), new TerminalPlugin(), gitPlugin, new ChatPlugin()), m -> error(m));

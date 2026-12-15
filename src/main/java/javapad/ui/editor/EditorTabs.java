@@ -399,6 +399,17 @@ public class EditorTabs implements TabDrag.Host {
 		activeChanged(tab);
 	}
 
+	// The open tab for a file (by real path), or null when it is not open.
+	public EditorTab tabFor(File file) {
+		File wanted = canonical(file);
+		for(EditorTab tab : tabs()) {
+			if(canonical(tab.file).equals(wanted)) {
+				return tab;
+			}
+		}
+		return null;
+	}
+
 	public List<EditorTab> tabs() {
 		List<EditorTab> list = new ArrayList<EditorTab>();
 		for(CTabFolder folder : folders()) {

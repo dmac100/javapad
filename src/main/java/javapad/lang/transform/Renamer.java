@@ -3,11 +3,19 @@ package javapad.lang.transform;
 
 import javapad.lang.CodeMask;
 import javapad.lang.JavaAnalyzer;
+import javapad.lang.Navigator;
 import javapad.lang.Occurrences;
 import javapad.lang.SourceChange;
+import java.io.File;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.lang.model.SourceVersion;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.TypeKind;
 
 // Rename the identifier at a position, and every other use of the same local, field, method or class in the file.
 public class Renamer {
@@ -97,6 +105,106 @@ public class Renamer {
 		}
 		ranges.sort((a, b) -> Integer.compare(a[0], b[0]));
 		return new Ranges(ranges, null);
+	}
+
+	// The identifier's ranges in every file given, when it resolves semantically: key is its identity
+	// across files (null when it does not resolve, so only the cursor file's textual ranges are known).
+	public static class AllRanges {
+		public String error;
+		public String key;
+		public String oldName;
+		public File cursor;
+		public boolean semantic;
+		public final Map<File, List<int[]>> byFile = new LinkedHashMap<File, List<int[]>>();
+
+		public boolean elsewhere() {
+			for(File f : byFile.keySet()) {
+				if(!f.equals(cursor)) {
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
+	public static AllRanges rangesAll(JavaAnalyzer analyzer, Map<File, String> contents, File cursor, int start, int end) {
+		AllRanges all = new AllRanges();
+		all.cursor = cursor;
+		String cursorText = contents.get(cursor);
+		if(cursorText == null || analyzer == null) {
+			all.error = "The file could not be analyzed.";
+			return all;
+		}
+		JavaAnalyzer.Result cr = analyzer.analyze(cursor, cursorText);
+		Ranges cur = ranges(cr, start, end);
+		if(cur.error != null) {
+			all.error = cur.error;
+			return all;
+		}
+		all.oldName = cursorText.substring(start, end);
+		all.byFile.put(cursor, cur.ranges);
+		Element target = Navigator.elementAt(cr, start);
+		if(target == null && end - start > 1) {
+			target = Navigator.elementAt(cr, start + 1);
+		}
+		if(target == null) {
+			return all;
+		}
+		Element wanted = target.getKind() == ElementKind.CONSTRUCTOR ? target.getEnclosingElement() : target;
+		if(wanted == null || wanted.getKind() == ElementKind.OTHER || wanted.getKind() == ElementKind.PACKAGE
+			|| wanted instanceof TypeElement && ((TypeElement)wanted).asType().getKind() == TypeKind.ERROR
+			|| !wanted.getSimpleName().contentEquals(all.oldName)) {
+			return all;
+		}
+		all.key = Occurrences.keyOf(target);
+		all.semantic = true;
+		for(Map.Entry<File, String> entry : contents.entrySet()) {
+			if(entry.getKey().equals(cursor)) {
+				continue;
+			}
+			JavaAnalyzer.Result r = analyzer.analyze(entry.getKey(), entry.getValue());
+			if(r == null) {
+				continue;
+			}
+			List<int[]> found = Occurrences.semantic(r, all.oldName, all.key);
+			if(found != null && !found.isEmpty()) {
+				all.byFile.put(entry.getKey(), found);
+			}
+		}
+		return all;
+	}
+
+	// The same rename in every file rangesAll found, or why the new name cannot be used.
+	public static MultiChanges renameAll(AllRanges all, Map<File, String> contents, String newName) {
+		if(all.error != null) {
+			return MultiChanges.refused(all.error);
+		}
+		if(!SourceVersion.isIdentifier(newName) || SourceVersion.isKeyword(newName)) {
+			return MultiChanges.refused("'" + newName + "' is not a valid Java identifier.");
+		}
+		if(all.oldName.equals(newName)) {
+			return MultiChanges.refused("The identifier already has that name.");
+		}
+		MultiChanges out = new MultiChanges();
+		out.focusFile = all.cursor;
+		for(Map.Entry<File, List<int[]>> entry : all.byFile.entrySet()) {
+			String text = contents.get(entry.getKey());
+			if(text == null) {
+				continue;
+			}
+			StringBuilder sb = new StringBuilder(text);
+			List<int[]> ranges = entry.getValue();
+			for(int i = ranges.size() - 1; i >= 0; i--) {
+				int[] range = ranges.get(i);
+				sb.replace(range[0], range[1], newName);
+			}
+			out.texts.put(entry.getKey(), sb.toString());
+			if(entry.getKey().equals(all.cursor)) {
+				out.selectStart = ranges.get(0)[0];
+				out.selectLength = newName.length();
+			}
+		}
+		return out;
 	}
 
 	public static SourceChange rename(JavaAnalyzer.Result r, int start, int end, String newName) {

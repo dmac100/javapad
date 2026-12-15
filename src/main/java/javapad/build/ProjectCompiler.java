@@ -4,14 +4,23 @@ import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import javapad.lang.CodeMask;
 import javapad.model.EclipseProject;
 import javapad.model.Problem;
 import javapad.run.MainFinder;
@@ -25,6 +34,8 @@ import javax.tools.ToolProvider;
 
 public class ProjectCompiler {
 	private static int lowest;
+	private static final Pattern PACKAGE_DECL = Pattern.compile("\\bpackage\\s+([A-Za-z_$][\\w.$]*)\\s*;");
+	private static final Pattern TYPE_DECL = Pattern.compile("\\b(?:class|interface|enum|record)\\s+([A-Za-z_$][A-Za-z0-9_$]*)");
 
 	public static List<Problem> compile(EclipseProject project) {
 		List<Problem> problems = new ArrayList<Problem>();
@@ -33,10 +44,7 @@ public class ProjectCompiler {
 			problems.add(new Problem("", 0, 0, true, "No Java compiler available; run JavaPad with a JDK"));
 			return problems;
 		}
-		List<File> sources = new ArrayList<File>();
-		for(File src : project.sourceFolders) {
-			collect(src, ".java", sources);
-		}
+		List<File> sources = project.sourceFiles();
 		project.outputFolder.mkdirs();
 		DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<JavaFileObject>();
 		StandardJavaFileManager fm = compiler.getStandardFileManager(diagnostics, null, null);
@@ -74,8 +82,19 @@ public class ProjectCompiler {
 				options.add("-target");
 				options.add(String.valueOf(release));
 			}
-			Iterable<? extends JavaFileObject> units = fm.getJavaFileObjectsFromFiles(sources);
-			compiler.getTask(null, fm, diagnostics, options, null, units).call();
+			// Incremental: compile only the stale sources (changed, new, or depending on a changed or
+			// deleted type) against the classes already in the output folder, which is on the classpath.
+			String signature = signature(project, options);
+			Plan plan = plan(project, sources, signature);
+			for(File orphan : plan.orphans) {
+				// before compiling, so a dependent of the deleted type reports the missing type
+				orphan.delete();
+			}
+			if(!plan.stale.isEmpty()) {
+				Iterable<? extends JavaFileObject> units = fm.getJavaFileObjectsFromFiles(plan.stale);
+				compiler.getTask(null, fm, diagnostics, options, null, units).call();
+			}
+			writeManifest(project, signature);
 		} finally {
 			try {
 				fm.close();
@@ -152,19 +171,222 @@ public class ProjectCompiler {
 		return lowest;
 	}
 
-	static void collect(File dir, String suffix, List<File> out) {
-		File[] children = dir.listFiles();
-		if(children == null) {
-			return;
+	// What an incremental build has to do: the stale sources to compile, and the orphan class files
+	// (their source is gone) to delete first. full means the recorded build signature changed or is
+	// missing, so everything is stale.
+	static class Plan {
+		boolean full;
+		final List<File> stale = new ArrayList<File>();
+		final List<File> orphans = new ArrayList<File>();
+	}
+
+	static class SourceTexts {
+		final Map<File, String> raw = new HashMap<File, String>();
+		final Map<File, String> masked = new HashMap<File, String>();
+
+		String of(File f) {
+			String text = raw.get(f);
+			if(text == null) {
+				try {
+					text = Files.readString(f.toPath(), StandardCharsets.UTF_8);
+				} catch(IOException e) {
+					text = "";
+				}
+				raw.put(f, text);
+			}
+			return text;
 		}
-		Arrays.sort(children);
-		for(File f : children) {
-			if(f.isDirectory()) {
-				collect(f, suffix, out);
-			} else if(f.getName().endsWith(suffix)) {
-				out.add(f);
+
+		String maskedOf(File f) {
+			String text = masked.get(f);
+			if(text == null) {
+				String original = of(f);
+				boolean[] code = CodeMask.flags(original);
+				char[] copy = original.toCharArray();
+				for(int i = 0; i < copy.length && i < code.length; i++) {
+					if(!code[i]) {
+						copy[i] = ' ';
+					}
+				}
+				text = new String(copy);
+				masked.put(f, text);
+			}
+			return text;
+		}
+	}
+
+	static Plan plan(EclipseProject project, List<File> sources, String signature) {
+		Plan plan = new Plan();
+		plan.orphans.addAll(orphanClasses(project));
+		if(!signature.equals(readManifest(project))) {
+			plan.full = true;
+			plan.stale.addAll(sources);
+			return plan;
+		}
+		SourceTexts texts = new SourceTexts();
+		Set<File> stale = new LinkedHashSet<File>();
+		for(File f : sources) {
+			File cls = classFileFor(project, f, texts);
+			if(!cls.isFile() || f.lastModified() >= cls.lastModified()) {
+				stale.add(f);
 			}
 		}
+		// The closure of dependents: a file that names a changed (or deleted) type, or sits in its
+		// package (where it may use the type through var or inherited members without naming it),
+		// is recompiled too, and its own types then trigger their dependents in turn.
+		Set<String> names = new HashSet<String>();
+		Set<String> packages = new HashSet<String>();
+		for(File f : stale) {
+			names.addAll(declaredNames(f, texts));
+			packages.add(packageOf(f, texts));
+		}
+		for(File orphan : plan.orphans) {
+			names.add(orphanName(orphan));
+			packages.add(orphanPackage(project, orphan));
+		}
+		if(!names.isEmpty() || !packages.isEmpty()) {
+			Map<String, Pattern> words = new HashMap<String, Pattern>();
+			for(String n : names) {
+				words.put(n, Pattern.compile("\\b" + Pattern.quote(n) + "\\b"));
+			}
+			boolean added = true;
+			while(added) {
+				added = false;
+				for(File f : sources) {
+					if(stale.contains(f)) {
+						continue;
+					}
+					String masked = texts.maskedOf(f);
+					boolean depends = packages.contains(packageOf(f, texts));
+					for(Pattern word : words.values()) {
+						if(depends) {
+							break;
+						}
+						depends = word.matcher(masked).find();
+					}
+					if(depends) {
+						stale.add(f);
+						added = true;
+						for(String n : declaredNames(f, texts)) {
+							if(names.add(n)) {
+								words.put(n, Pattern.compile("\\b" + Pattern.quote(n) + "\\b"));
+							}
+						}
+						packages.add(packageOf(f, texts));
+					}
+				}
+			}
+		}
+		for(File f : sources) {
+			if(stale.contains(f)) {
+				plan.stale.add(f);
+			}
+		}
+		return plan;
+	}
+
+	static String signature(EclipseProject project, List<String> options) {
+		StringBuilder sb = new StringBuilder(Runtime.version().toString());
+		for(String option : options) {
+			sb.append('\n').append(option);
+		}
+		for(File src : project.sourceFolders) {
+			sb.append('\n').append(src.getAbsolutePath());
+		}
+		return sb.toString();
+	}
+
+	static String readManifest(EclipseProject project) {
+		try {
+			return Files.readString(project.outputFolder.toPath().resolve(".javapad-build"), StandardCharsets.UTF_8);
+		} catch(IOException e) {
+			return null;
+		}
+	}
+
+	static void writeManifest(EclipseProject project, String signature) {
+		try {
+			Files.writeString(project.outputFolder.toPath().resolve(".javapad-build"), signature, StandardCharsets.UTF_8);
+		} catch(IOException e) {
+			// a manifest that cannot be written only means the next build compiles everything
+		}
+	}
+
+	// The class file a source produces, by its declared package (the file's own name for its top type).
+	static File classFileFor(EclipseProject project, File source, SourceTexts texts) {
+		String pkg = packageOf(source, texts);
+		String base = source.getName();
+		base = base.substring(0, base.length() - ".java".length()) + ".class";
+		String rel = pkg.isEmpty() ? base : pkg.replace('.', '/') + "/" + base;
+		return project.outputFolder.toPath().resolve(rel).toFile();
+	}
+
+	static String packageOf(File f, SourceTexts texts) {
+		Matcher m = PACKAGE_DECL.matcher(texts.maskedOf(f));
+		return m.find() ? m.group(1) : "";
+	}
+
+	// The simple names of the types a file declares (top-level and nested alike), plus its file name.
+	static Set<String> declaredNames(File f, SourceTexts texts) {
+		Set<String> names = new HashSet<String>();
+		Matcher m = TYPE_DECL.matcher(texts.maskedOf(f));
+		while(m.find()) {
+			names.add(m.group(1));
+		}
+		String base = f.getName();
+		names.add(base.substring(0, base.length() - ".java".length()));
+		return names;
+	}
+
+	// Class files in the output folder whose top-level source no longer exists.
+	static List<File> orphanClasses(EclipseProject project) {
+		List<File> orphans = new ArrayList<File>();
+		Path base = project.outputFolder.toPath();
+		if(!Files.isDirectory(base)) {
+			return orphans;
+		}
+		try(Stream<Path> walk = Files.walk(base)) {
+			walk.filter(Files::isRegularFile).filter(p -> p.getFileName().toString().endsWith(".class")).forEach(p -> {
+				String rel = base.relativize(p).toString();
+				String top = rel.substring(0, rel.length() - ".class".length());
+				int dollar = top.indexOf('$');
+				if(dollar >= 0) {
+					top = top.substring(0, dollar);
+				}
+				boolean exists = false;
+				for(File src : project.sourceFolders) {
+					if(src.toPath().resolve(top + ".java").toFile().isFile()) {
+						exists = true;
+						break;
+					}
+				}
+				if(!exists) {
+					orphans.add(p.toFile());
+				}
+			});
+		} catch(IOException e) {
+			// an unreadable output folder has no orphans to clean
+		}
+		return orphans;
+	}
+
+	static String orphanName(File orphan) {
+		String name = orphan.getName();
+		name = name.substring(0, name.length() - ".class".length());
+		int dollar = name.indexOf('$');
+		return dollar >= 0 ? name.substring(0, dollar) : name;
+	}
+
+	static String orphanPackage(EclipseProject project, File orphan) {
+		Path rel = project.outputFolder.toPath().relativize(orphan.toPath());
+		StringBuilder sb = new StringBuilder();
+		for(int i = 0; i < rel.getNameCount() - 1; i++) {
+			if(sb.length() > 0) {
+				sb.append('.');
+			}
+			sb.append(rel.getName(i).toString());
+		}
+		return sb.toString();
 	}
 
 	static void copyResources(EclipseProject project) {

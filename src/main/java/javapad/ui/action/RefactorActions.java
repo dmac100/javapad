@@ -7,13 +7,16 @@ import javapad.ui.dialog.Prompt;
 import javapad.ui.editor.CodeAssist;
 import javapad.ui.editor.CodeEditor;
 import javapad.ui.editor.EditorTab;
+import javapad.ui.editor.EditorTabs;
 import javapad.ui.editor.Location;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import javapad.lang.transform.ConstantExtractor;
@@ -29,6 +32,7 @@ import javapad.lang.JavaAnalyzer;
 import javapad.lang.transform.LocalAssigner;
 import javapad.lang.transform.MemberMoves;
 import javapad.lang.transform.MethodExtractor;
+import javapad.lang.transform.MultiChanges;
 import javapad.lang.transform.MoveTypeToNewFile;
 import javapad.lang.transform.ParameterIntroducer;
 import javapad.lang.transform.PullUp;
@@ -67,12 +71,15 @@ public class RefactorActions {
 	private final CodeAssist assist;
 	private final Consumer<Location> opener;
 	private final Runnable refresher;
+	// the open tab for a file, or null: multi-file refactorings edit open tabs in place and write closed files
+	private final Function<File, EditorTab> openTab;
 
-	public RefactorActions(Shell shell, CodeAssist assist, Consumer<Location> opener, Runnable refresher) {
+	public RefactorActions(Shell shell, CodeAssist assist, Consumer<Location> opener, Runnable refresher, Function<File, EditorTab> openTab) {
 		this.shell = shell;
 		this.assist = assist;
 		this.opener = opener;
 		this.refresher = refresher;
+		this.openTab = openTab;
 	}
 
 	private void info(String title, String message) {
@@ -115,6 +122,74 @@ public class RefactorActions {
 		}
 	}
 
+	// The current text of every source file of the project, keyed by real path: an open tab's text
+	// (unsaved edits included), else the file on disk. Taken on the UI thread before analyzing.
+	private Map<File, String> snapshot() {
+		Map<File, String> out = new LinkedHashMap<File, String>();
+		JavaAnalyzer analyzer = assist.analyzer();
+		if(analyzer == null || analyzer.project() == null) {
+			return out;
+		}
+		for(File f : analyzer.project().sourceFiles()) {
+			File cf = EditorTabs.canonical(f);
+			EditorTab tab = openTab.apply(cf);
+			String text = tab != null ? tab.editor.getContent() : readFile(cf);
+			if(text != null) {
+				out.put(cf, text);
+			}
+		}
+		return out;
+	}
+
+	static String readFile(File f) {
+		try {
+			return Files.readString(f.toPath(), StandardCharsets.UTF_8);
+		} catch(Exception e) {
+			return null;
+		}
+	}
+
+	// Applies a multi-file change: open tabs are edited in place (one undo step each), closed files
+	// are written. Nothing is applied when a file changed since the snapshot was taken.
+	private boolean applyAll(String title, MultiChanges change, Map<File, String> contents) {
+		if(change.error != null) {
+			info(title, change.error);
+			return false;
+		}
+		for(Map.Entry<File, String> entry : change.texts.entrySet()) {
+			EditorTab open = openTab.apply(entry.getKey());
+			String now = open != null ? open.editor.getContent() : readFile(entry.getKey());
+			if(now == null || !now.equals(contents.get(entry.getKey()))) {
+				info(title, entry.getKey().getName() + " changed while the refactoring was being prepared; nothing was changed.");
+				return false;
+			}
+			if(open != null && open.editor.isReadOnly()) {
+				info(title, entry.getKey().getName() + " is read-only; nothing was changed.");
+				return false;
+			}
+		}
+		for(Map.Entry<File, String> entry : change.texts.entrySet()) {
+			EditorTab open = openTab.apply(entry.getKey());
+			if(open != null) {
+				if(entry.getKey().equals(change.focusFile)) {
+					open.editor.apply(SourceChange.of(entry.getValue(), change.selectStart, change.selectLength));
+				} else {
+					open.editor.replaceContentMinimal(entry.getValue());
+				}
+			} else {
+				try {
+					Files.writeString(entry.getKey().toPath(), entry.getValue(), StandardCharsets.UTF_8);
+				} catch(Exception e) {
+					info(title, "Cannot write " + entry.getKey().getName() + ": " + e.getMessage());
+					return false;
+				}
+			}
+		}
+		assist.refresh();
+		refresher.run();
+		return true;
+	}
+
 	public void assignToLocal(EditorTab tab) {
 		Point selection = tab.editor.getControl().getSelection();
 		int caret = tab.editor.getControl().getCaretOffset();
@@ -123,7 +198,8 @@ public class RefactorActions {
 		analyze(tab, LOCAL, r -> LocalAssigner.assign(r, start, end), change -> apply(tab, LOCAL, change));
 	}
 
-	// Alt+Shift+R: renames the identifier at the cursor, or the selected one, in place with its other uses in the file.
+	// Alt+Shift+R: renames the identifier at the cursor, or the selected one, in place with its other
+	// uses in this file; when uses in other files would change too, it asks for the name and edits them all.
 	public void rename(EditorTab tab) {
 		if(tab.editor.isReadOnly()) {
 			return;
@@ -135,13 +211,23 @@ public class RefactorActions {
 			info(RENAME, "Put the cursor on an identifier first.");
 			return;
 		}
-		analyze(tab, RENAME, r -> Renamer.ranges(r, range[0], range[1]), found -> {
-			Renamer.Ranges foundRanges = (Renamer.Ranges)found;
-			if(foundRanges.error != null) {
-				info(RENAME, foundRanges.error);
+		Map<File, String> contents = snapshot();
+		File cursor = EditorTabs.canonical(tab.file);
+		contents.put(cursor, content);
+		analyze(tab, RENAME, r -> Renamer.rangesAll(assist.analyzer(), contents, cursor, range[0], range[1]), found -> {
+			Renamer.AllRanges all = (Renamer.AllRanges)found;
+			if(all.error != null) {
+				info(RENAME, all.error);
 				return;
 			}
-			tab.editor.beginRename(range[0], range[1], foundRanges.ranges);
+			if(!all.elsewhere()) {
+				tab.editor.beginRename(range[0], range[1], all.byFile.get(cursor));
+				return;
+			}
+			String name = Prompt.ask(shell, RENAME, "New name:", all.oldName);
+			if(name != null) {
+				applyAll(RENAME, Renamer.renameAll(all, contents, name.trim()), contents);
+			}
 		});
 	}
 
@@ -188,7 +274,10 @@ public class RefactorActions {
 
 	public void encapsulateField(EditorTab tab) {
 		int caret = tab.editor.getControl().getCaretOffset();
-		analyze(tab, ENCAPSULATE, r -> FieldEncapsulator.encapsulate(r, caret), change -> apply(tab, ENCAPSULATE, change));
+		Map<File, String> contents = snapshot();
+		File cursor = EditorTabs.canonical(tab.file);
+		contents.put(cursor, tab.editor.getContent());
+		analyze(tab, ENCAPSULATE, r -> FieldEncapsulator.encapsulateAll(assist.analyzer(), contents, cursor, caret), change -> applyAll(ENCAPSULATE, change, contents));
 	}
 
 	public void extractMethod(EditorTab tab) {
@@ -242,15 +331,18 @@ public class RefactorActions {
 			info(INTRODUCE, "Select the expression to turn into a parameter first.");
 			return;
 		}
-		analyze(tab, INTRODUCE, r -> new Object[] {r, ParameterIntroducer.refusal(r, start, end), ParameterIntroducer.suggest(r, start, end)}, found -> {
-			JavaAnalyzer.Result r = (JavaAnalyzer.Result)found[0];
+		Map<File, String> contents = snapshot();
+		File cursor = EditorTabs.canonical(tab.file);
+		contents.put(cursor, tab.editor.getContent());
+		analyze(tab, INTRODUCE, r -> new Object[] {r, ParameterIntroducer.refusalAll(assist.analyzer(), contents, cursor, start, end), ParameterIntroducer.suggest(r, start, end)}, found -> {
 			if(found[1] != null) {
 				info(INTRODUCE, (String)found[1]);
 				return;
 			}
 			String name = Prompt.ask(shell, INTRODUCE, "New parameter name:", (String)found[2]);
 			if(name != null) {
-				apply(tab, INTRODUCE, ParameterIntroducer.introduce(r, start, end, name.trim()));
+				String trimmed = name.trim();
+				assist.submit(() -> ParameterIntroducer.introduceAll(assist.analyzer(), contents, cursor, start, end, trimmed), change -> applyAll(INTRODUCE, change, contents));
 			}
 		});
 	}
@@ -267,6 +359,9 @@ public class RefactorActions {
 
 	public void pullUp(EditorTab tab) {
 		int caret = tab.editor.getControl().getCaretOffset();
+		Map<File, String> contents = snapshot();
+		File cursor = EditorTabs.canonical(tab.file);
+		contents.put(cursor, tab.editor.getContent());
 		analyze(tab, PULL_UP, r -> new Object[] {r, PullUp.plan(r, caret)}, found -> {
 			JavaAnalyzer.Result r = (JavaAnalyzer.Result)found[0];
 			PullUp.Plan plan = (PullUp.Plan)found[1];
@@ -280,15 +375,21 @@ public class RefactorActions {
 			}
 			List<String> picked = pickMembers("Pull up to " + plan.superName + ":", labels, plan.caretChoice);
 			if(picked != null) {
-				apply(tab, PULL_UP, PullUp.pull(r, caret, picked));
+				if(plan.external) {
+					assist.submit(() -> PullUp.pullAll(assist.analyzer(), contents, cursor, caret, picked), change -> applyAll(PULL_UP, change, contents));
+				} else {
+					apply(tab, PULL_UP, PullUp.pull(r, caret, picked));
+				}
 			}
 		});
 	}
 
 	public void pushDown(EditorTab tab) {
 		int caret = tab.editor.getControl().getCaretOffset();
-		analyze(tab, PUSH_DOWN, r -> new Object[] {r, PushDown.plan(r, caret)}, found -> {
-			JavaAnalyzer.Result r = (JavaAnalyzer.Result)found[0];
+		Map<File, String> contents = snapshot();
+		File cursor = EditorTabs.canonical(tab.file);
+		contents.put(cursor, tab.editor.getContent());
+		analyze(tab, PUSH_DOWN, r -> new Object[] {r, PushDown.planAll(assist.analyzer(), contents, cursor, caret)}, found -> {
 			PushDown.Plan plan = (PushDown.Plan)found[1];
 			if(plan.error != null) {
 				info(PUSH_DOWN, plan.error);
@@ -300,7 +401,7 @@ public class RefactorActions {
 			}
 			List<String> picked = pickMembers("Push down to " + String.join(", ", plan.subclassNames) + ":", labels, plan.caretChoice);
 			if(picked != null) {
-				apply(tab, PUSH_DOWN, PushDown.push(r, caret, picked));
+				assist.submit(() -> PushDown.pushAll(assist.analyzer(), contents, cursor, caret, picked), change -> applyAll(PUSH_DOWN, change, contents));
 			}
 		});
 	}
@@ -431,7 +532,15 @@ public class RefactorActions {
 
 	public void moveTypeToNewFile(EditorTab tab) {
 		int caret = tab.editor.getControl().getCaretOffset();
-		analyze(tab, MOVE_TYPE, r -> MoveTypeToNewFile.plan(r, caret), plan -> {
+		Map<File, String> contents = snapshot();
+		File cursor = EditorTabs.canonical(tab.file);
+		contents.put(cursor, tab.editor.getContent());
+		analyze(tab, MOVE_TYPE, r -> {
+			MoveTypeToNewFile.Plan plan = MoveTypeToNewFile.plan(r, caret);
+			MultiChanges uses = plan.error == null ? MoveTypeToNewFile.rewriteUses(assist.analyzer(), contents, cursor, plan) : null;
+			return new Object[] {plan, uses};
+		}, found -> {
+			MoveTypeToNewFile.Plan plan = (MoveTypeToNewFile.Plan)found[0];
 			if(plan.error != null) {
 				info(MOVE_TYPE, plan.error);
 				return;
@@ -439,6 +548,9 @@ public class RefactorActions {
 			File target = new File(tab.file.getParentFile(), plan.fileName);
 			if(target.exists()) {
 				info(MOVE_TYPE, plan.fileName + " already exists beside " + tab.file.getName() + ".");
+				return;
+			}
+			if(!applyAll(MOVE_TYPE, (MultiChanges)found[1], contents)) {
 				return;
 			}
 			try {

@@ -2,6 +2,7 @@ package javapad.lang.transform;
 
 
 import javapad.lang.JavaAnalyzer;
+import javapad.lang.Occurrences;
 import javapad.lang.SourceChange;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
@@ -14,8 +15,11 @@ import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
@@ -24,7 +28,9 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
 // Refactor > Introduce Parameter: the selected expression becomes a new parameter of the enclosing
-// method (or constructor); every call to it in this file passes the expression instead.
+// method (or constructor); every call to it in the project passes the expression instead. Refused
+// when callers in other files could not pass it (it uses the method's variables, or members of its
+// class written without naming the class).
 public class ParameterIntroducer {
 	public static String suggest(JavaAnalyzer.Result r, int start, int end) {
 		TreePath path = Statements.expression(r, start, end);
@@ -235,11 +241,15 @@ public class ParameterIntroducer {
 
 	// Every invocation of the method in the file as {insertion point, argument count, call start}.
 	static void collectCalls(JavaAnalyzer.Result r, ExecutableElement target, List<int[]> calls) {
+		collectCalls(r, e -> target.equals(e), calls);
+	}
+
+	static void collectCalls(JavaAnalyzer.Result r, Predicate<Element> same, List<int[]> calls) {
 		new TreePathScanner<Void, Void>() {
 			void add(TreePath p, int insertAt, int argCount, int callStart) {
 				try {
 					Element e = r.trees.getElement(p);
-					if(target.equals(e)) {
+					if(e != null && same.test(e)) {
 						calls.add(new int[] {insertAt, argCount, callStart});
 					}
 				} catch(Exception ex) {
@@ -269,5 +279,136 @@ public class ParameterIntroducer {
 				return super.visitNewClass(node, p);
 			}
 		}.scan(new TreePath(r.unit), null);
+	}
+
+	// Whether the expression uses the owner's fields or methods without naming the owner
+	// (a bare name or this.), which a caller in another file could not pass as written.
+	static boolean usesBareMembers(JavaAnalyzer.Result r, TreePath exprPath, Element owner) {
+		boolean[] found = {false};
+		new TreePathScanner<Void, Void>() {
+			void consider(TreePath p, boolean bare) {
+				if(!bare) {
+					return;
+				}
+				try {
+					Element e = r.trees.getElement(p);
+					if(e != null && owner.equals(e.getEnclosingElement())
+						&& (e instanceof VariableElement || e instanceof ExecutableElement)) {
+						found[0] = true;
+					}
+				} catch(Exception ex) {
+					// not a declaration use
+				}
+			}
+
+			public Void visitIdentifier(IdentifierTree node, Void p) {
+				consider(getCurrentPath(), true);
+				return super.visitIdentifier(node, p);
+			}
+
+			public Void visitMemberSelect(MemberSelectTree node, Void p) {
+				boolean thisReceiver = node.getExpression() instanceof IdentifierTree
+					&& ((IdentifierTree)node.getExpression()).getName().contentEquals("this")
+					|| node.getExpression() instanceof MemberSelectTree
+					&& ((MemberSelectTree)node.getExpression()).getIdentifier().contentEquals("this");
+				consider(getCurrentPath(), thisReceiver);
+				return super.visitMemberSelect(node, p);
+			}
+		}.scan(exprPath, null);
+		return found[0];
+	}
+
+	// The calls to the method in files other than the cursor's, by file.
+	static Map<File, List<int[]>> externalCalls(JavaAnalyzer analyzer, Map<File, String> contents, File cursor, String key) {
+		Map<File, List<int[]>> out = new java.util.LinkedHashMap<File, List<int[]>>();
+		for(Map.Entry<File, String> entry : contents.entrySet()) {
+			if(entry.getKey().equals(cursor)) {
+				continue;
+			}
+			JavaAnalyzer.Result r = analyzer.analyze(entry.getKey(), entry.getValue());
+			if(r == null) {
+				continue;
+			}
+			List<int[]> calls = new ArrayList<int[]>();
+			collectCalls(r, e -> key.equals(Occurrences.keyOf(e)), calls);
+			if(!calls.isEmpty()) {
+				out.put(entry.getKey(), calls);
+			}
+		}
+		return out;
+	}
+
+	// refusal(...) plus the across-files check: callers elsewhere must be able to pass the expression.
+	public static String refusalAll(JavaAnalyzer analyzer, Map<File, String> contents, File cursor, int start, int end) {
+		String cursorText = contents.get(cursor);
+		if(cursorText == null || analyzer == null) {
+			return "The file could not be analyzed.";
+		}
+		JavaAnalyzer.Result cr = analyzer.analyze(cursor, cursorText);
+		if(cr == null) {
+			return "The file could not be analyzed.";
+		}
+		String refusal = refusal(cr, start, end);
+		if(refusal != null) {
+			return refusal;
+		}
+		TreePath path = Statements.expression(cr, start, end);
+		TreePath methodPath = Statements.enclosingMethod(path);
+		Element methodElement = ClassMembers.element(cr, methodPath);
+		if(methodElement == null || externalCalls(analyzer, contents, cursor, Occurrences.keyOf(methodElement)).isEmpty()) {
+			return null;
+		}
+		if(usesMethodVariables(cr, path, (ExecutableElement)methodElement)) {
+			return "The expression uses variables of the method, which callers in other files cannot pass.";
+		}
+		Element owner = methodElement.getEnclosingElement();
+		if(owner != null && usesBareMembers(cr, path, owner)) {
+			return "The expression uses members of " + owner.getSimpleName() + " without naming it, which callers in other files cannot pass.";
+		}
+		return null;
+	}
+
+	// Introduce Parameter across the project: this file as introduce does it, and every call in the
+	// other files gains the expression as its last argument.
+	public static MultiChanges introduceAll(JavaAnalyzer analyzer, Map<File, String> contents, File cursor, int start, int end, String name) {
+		String cursorText = contents.get(cursor);
+		if(cursorText == null || analyzer == null) {
+			return MultiChanges.refused("The file could not be analyzed.");
+		}
+		JavaAnalyzer.Result cr = analyzer.analyze(cursor, cursorText);
+		if(cr == null) {
+			return MultiChanges.refused("The file could not be analyzed.");
+		}
+		SourceChange single = introduce(cr, start, end, name);
+		if(single.error != null) {
+			return MultiChanges.refused(single.error);
+		}
+		TreePath path = Statements.expression(cr, start, end);
+		TreePath methodPath = Statements.enclosingMethod(path);
+		Element methodElement = ClassMembers.element(cr, methodPath);
+		String exprText = cr.text.substring(ClassMembers.startOf(cr, path.getLeaf()), ClassMembers.endOf(cr, path.getLeaf()));
+		Map<File, List<int[]>> external = externalCalls(analyzer, contents, cursor, Occurrences.keyOf(methodElement));
+		if(!external.isEmpty()) {
+			if(usesMethodVariables(cr, path, (ExecutableElement)methodElement)) {
+				return MultiChanges.refused("The expression uses variables of the method, which callers in other files cannot pass.");
+			}
+			Element owner = methodElement.getEnclosingElement();
+			if(owner != null && usesBareMembers(cr, path, owner)) {
+				return MultiChanges.refused("The expression uses members of " + owner.getSimpleName() + " without naming it, which callers in other files cannot pass.");
+			}
+		}
+		MultiChanges out = new MultiChanges();
+		out.focusFile = cursor;
+		out.selectStart = single.selectStart;
+		out.selectLength = single.selectLength;
+		out.texts.put(cursor, single.text);
+		for(Map.Entry<File, List<int[]>> entry : external.entrySet()) {
+			List<Edits.Edit> edits = new ArrayList<Edits.Edit>();
+			for(int[] call : entry.getValue()) {
+				edits.add(new Edits.Edit(call[0], call[0], call[1] == 0 ? exprText : ", " + exprText));
+			}
+			out.texts.put(entry.getKey(), Edits.apply(contents.get(entry.getKey()), edits));
+		}
+		return out;
 	}
 }

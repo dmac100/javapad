@@ -9,9 +9,12 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
@@ -45,6 +48,43 @@ public class ClassMembers {
 		} catch(Exception e) {
 			return null;
 		}
+	}
+
+	// The path of the type with the given qualified name in this file, or null.
+	public static TreePath typePathByName(JavaAnalyzer.Result r, String qualified) {
+		TreePath[] found = {null};
+		new com.sun.source.util.TreePathScanner<Void, Void>() {
+			public Void visitClass(ClassTree node, Void p) {
+				if(found[0] == null) {
+					Element e = element(r, getCurrentPath());
+					if(e instanceof javax.lang.model.element.TypeElement
+						&& ((javax.lang.model.element.TypeElement)e).getQualifiedName().contentEquals(qualified)) {
+						found[0] = getCurrentPath();
+					}
+				}
+				return super.visitClass(node, p);
+			}
+		}.scan(new TreePath(r.unit), null);
+		return found[0];
+	}
+
+	public static File canonical(File f) {
+		try {
+			return f.toPath().toRealPath().toFile();
+		} catch(IOException e) {
+			return f.toPath().toAbsolutePath().normalize().toFile();
+		}
+	}
+
+	// The key equal to f (by real path) in a contents map keyed by other File objects, or null.
+	public static File findIn(Map<File, String> contents, File f) {
+		File wanted = canonical(f);
+		for(File key : contents.keySet()) {
+			if(canonical(key).equals(wanted)) {
+				return key;
+			}
+		}
+		return null;
 	}
 
 	// The members actually written in the source: attribution adds synthetic ones (the implicit constructor,

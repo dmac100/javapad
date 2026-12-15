@@ -14,10 +14,15 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.PackageElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeKind;
 
 // The other places where the identifier at a position refers to the same thing: the same local variable, field, method or class,
@@ -54,6 +59,55 @@ public class Occurrences {
 			// the selection is not this element's name (an unresolved name inside a method, say), so match the words instead
 			return null;
 		}
+		return scan(r, name, e -> canonical(e).equals(wanted));
+	}
+
+	// The occurrences in this file of the element with the given key (see keyOf), for a declaration
+	// or use identified in another file's analysis: elements from separate analyses are not equal,
+	// so cross-file matching compares keys. Empty when this file does not mention it.
+	public static List<int[]> semantic(JavaAnalyzer.Result r, String name, String key) {
+		if(key == null) {
+			return null;
+		}
+		return scan(r, name, e -> key.equals(keyOf(e)));
+	}
+
+	// A string identity for an element that survives across separate analyses: the enclosing type's
+	// qualified name and the simple name, with erased-ish parameter types for a method. A constructor
+	// stands for its class, as in canonical.
+	public static String keyOf(Element e) {
+		if(e == null) {
+			return null;
+		}
+		Element c = canonical(e);
+		Element enc = c.getEnclosingElement();
+		String owner;
+		if(enc == null) {
+			owner = "";
+		} else if(enc instanceof TypeElement) {
+			owner = ((TypeElement)enc).getQualifiedName().toString();
+		} else if(enc instanceof PackageElement) {
+			owner = ((PackageElement)enc).getQualifiedName().toString();
+		} else {
+			owner = keyOf(enc);
+		}
+		StringBuilder sb = new StringBuilder(owner).append('#').append(c.getSimpleName());
+		if(c instanceof ExecutableElement) {
+			sb.append('(');
+			boolean first = true;
+			for(VariableElement p : ((ExecutableElement)c).getParameters()) {
+				if(!first) {
+					sb.append(',');
+				}
+				first = false;
+				sb.append(p.asType().toString());
+			}
+			sb.append(')');
+		}
+		return sb.toString();
+	}
+
+	static List<int[]> scan(JavaAnalyzer.Result r, String name, Predicate<Element> same) {
 		TreeMap<Integer, int[]> found = new TreeMap<Integer, int[]>();
 		SourcePositions sp = r.trees.getSourcePositions();
 		String text = r.text;
@@ -61,7 +115,7 @@ public class Occurrences {
 			boolean matches() {
 				try {
 					Element e = r.trees.getElement(getCurrentPath());
-					return e != null && canonical(e).equals(wanted);
+					return e != null && same.test(canonical(e));
 				} catch(Exception ex) {
 					return false;
 				}
@@ -121,7 +175,7 @@ public class Occurrences {
 			}
 
 			public Void visitMethod(MethodTree n, Void p) {
-				String methodName = n.getName().contentEquals("<init>") ? wanted.getSimpleName().toString() : n.getName().toString();
+				String methodName = n.getName().contentEquals("<init>") ? name : n.getName().toString();
 				if(methodName.equals(name) && matches()) {
 					Tree type = n.getReturnType();
 					long from = type == null ? -1 : sp.getEndPosition(r.unit, type);

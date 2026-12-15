@@ -149,6 +149,32 @@ public class EclipseProject {
 		return sb.toString();
 	}
 
+	// Every .java file under the source folders, in path order: what a build compiles and what the
+	// multi-file refactorings scan.
+	public List<File> sourceFiles() {
+		List<File> out = new ArrayList<File>();
+		for(File src : sourceFolders) {
+			collectJava(src, out);
+		}
+		out.sort((a, b) -> a.getAbsolutePath().compareTo(b.getAbsolutePath()));
+		return out;
+	}
+
+	private static void collectJava(File dir, List<File> out) {
+		File[] children = dir.listFiles();
+		if(children == null) {
+			return;
+		}
+		java.util.Arrays.sort(children);
+		for(File f : children) {
+			if(f.isDirectory()) {
+				collectJava(f, out);
+			} else if(f.getName().endsWith(".java")) {
+				out.add(f);
+			}
+		}
+	}
+
 	public String relative(File f) {
 		String root = this.root.getAbsolutePath();
 		String path = f.getAbsolutePath();
