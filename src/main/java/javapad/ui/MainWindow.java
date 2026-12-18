@@ -197,8 +197,8 @@ public class MainWindow implements Ide {
 			}
 		});
 		bottomTabs.show(consoleTab);
-		horizontal.setWeights(new int[] {24, 76});
-		vertical.setWeights(new int[] {60, 40});
+		horizontal.setWeights(new int[] {20, 80});
+		vertical.setWeights(new int[] {70, 30});
 		windowControls(left, SIDE);
 		windowControls(bottom, BOTTOM);
 		editors.setWindowControls(controls(EDITOR));
